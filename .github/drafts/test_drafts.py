@@ -10,6 +10,7 @@ from unittest.mock import patch
 import collect
 import market
 import practical
+import qwen4
 import write
 
 
@@ -150,6 +151,30 @@ class Trial(unittest.TestCase):
                 market.comparison([rows[0], {**rows[1], k: v}], market.DAY)
         with self.assertRaises(ValueError):
             market.comparison([rows[0], rows[0]], market.DAY)
+
+    def test_requested_qwen_case_is_dated_and_keeps_missing_measurements(self):
+        facts = collect.hardware(set(), "", 0, qwen4.DAY)
+        with self.assertRaises(ValueError):
+            qwen4.evidence("2026-12-21")
+        self.assertEqual(len(facts["observations"]), 4)
+        self.assertEqual({r["model"] for r in facts["observations"]}, {qwen4.MODEL})
+        text = write.render(qwen4.DAY, "ai", facts, write.base_copy(facts), "校验")[1]
+        for value in (
+            "单卡",
+            "34,999 元",
+            "56,749 元",
+            "20,999 元",
+            "54,490 元",
+            "未报告",
+            "7.43 秒",
+            "7.95 秒",
+            "不完全相同",
+            "draft: true",
+        ):
+            self.assertIn(value, text)
+        facts["observations"][0]["model"] = "other"
+        with self.assertRaises(ValueError):
+            practical.layout(facts)
 
     def test_registry_requires_same_workload(self):
         r = {

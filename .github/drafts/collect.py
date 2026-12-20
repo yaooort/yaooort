@@ -15,6 +15,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 import market
+import qwen4
 from experiment import ANARLOG, PACKAGES
 from practical import current_version
 
@@ -382,8 +383,8 @@ def apple_pairs(day):
 
 
 def hardware(used, articles, now, day):
-    if day == market.DAY:
-        return market.comparison(market.checked_rows(day), day)
+    if day == qwen4.DAY:
+        return qwen4.evidence(day)
     valid = [k for k, (q, name, _) in HARDWARE.items() if not covered(articles, [q, name])]
     candidates = list(registered_pairs(valid, day))
     if not candidates:
@@ -419,7 +420,10 @@ def collect(folder, day):
     articles = "\n".join(p.read_text() for p in Path("blog/posts").glob("*.md")).lower()
     subjects = dict(today.get("subjects", {}))
     # Supersede only the obsolete trial-day data, keeping the original archive intact.
-    if str(day) == market.DAY and subjects.get("ai", {}).get("id") == "ai:ryzen-ai-max-plus-395-128gb":
+    if str(day) == qwen4.DAY and subjects.get("ai", {}).get("id") in {
+        "ai:ryzen-ai-max-plus-395-128gb",
+        "ai:mac-m5pro-20-vs-m5ultra-80-vs-m6-12",
+    }:
         del subjects["ai"]
     result = {"subjects": subjects, "stars": today.get("stars", {}), "issues": []}
     excerpt = ""

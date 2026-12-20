@@ -61,7 +61,7 @@ def model_copy(facts, excerpt):
         evidence = {"name": facts["name"], "materials": material}
         if facts["name"] == ANARLOG:
             excerpt = "Rust / GPUI。SQLite 的查询条件只有标题或 ID。week-18 是同名周会中较新的一场。"
-        if "machines" in facts:
+        if "machines" in facts or "observations" in facts:
             evidence["materials"] = re.sub(r"```bash.*?```", "", material, flags=re.DOTALL)
         if excerpt:
             evidence["readme"] = excerpt[:700]
@@ -218,6 +218,10 @@ def render(day, kind, f, copy, mode):
             description = f"{project} 命令行实跑。{description}"
     else:
         tags = ["本地 AI", "Mac", "llama.cpp"] if "machines" in f else ["本地 AI", "硬件"]
+        if "observations" in f:
+            tags.extend([f["model"], "llama.cpp"])
+            if f["model"].lower() not in title.lower():
+                title = f["model"] + " · " + title
     schema = {
         "@context": "https://schema.org",
         "@type": "BlogPosting",
