@@ -4,6 +4,7 @@ import {gungnirTheme} from "vuepress-theme-gungnir";
 import googleAdSensePlugin from 'vuepress-plugin-google-adsense';
 
 const isProd = process.env.NODE_ENV === "production";
+const siteURL = "https://yaooort.com";
 // 配置
 export default defineUserConfig({
   lang: 'zh-CN',
@@ -162,7 +163,7 @@ export default defineUserConfig({
         categoryId: "DIC_kwDOIthQuM4CbWX-",
         mapping: "url",
         crossorigin: "anonymous",
-        darkTheme: "https://oortk.com/styles/giscus-dark.css",
+        darkTheme: `${siteURL}/styles/giscus-dark.css`,
         lazyLoad: true,
       },
       mdPlus: {
@@ -171,7 +172,7 @@ export default defineUserConfig({
       ga: "G-8MWRXR83EZ",
       ba: "0063b84a6a9d21a9a3ae130a736d2193",
       rss: {
-        siteURL: "https://oortk.com",
+        siteURL,
         copyright: "Oort 2018-2024"
       },
       readingTime: {
@@ -197,12 +198,12 @@ export default defineUserConfig({
       },
       {
         text: "开发者工具",
-        link: "https://oortk.com/web/",
+        link: `${siteURL}/web/`,
         icon: "fa-satellite-dish"
       },
       {
         text: "关于",
-        link: "https://oortk.com",
+        link: siteURL,
         icon: "fa-paw"
       },
       // {
