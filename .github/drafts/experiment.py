@@ -115,6 +115,7 @@ def execute(name, work):
             ("anarlog-cli meetings note week-18 --kind summary", "下周一上线"),
             ("anarlog-cli meetings export week-18 --format markdown --output meeting.md", ""),
             ("grep -n 上线 meeting.md", "改到下周一上线"),
+            ("sed -n '12,16p' meeting.md", "回归还没跑完。"),
         ]
     else:
         _, _, cmd, expected = PACKAGES[name]
@@ -214,7 +215,7 @@ if __name__ == "__main__":
     target = Path(os.environ["WEEK_DIR"]).parent / "input.json"
     data, excerpt = json.loads(target.read_text())
     item = data["subjects"].get("rust")
-    if item and "trial" not in item:
+    if item and ("trial" not in item or (item["name"] == ANARLOG and len(item["trial"]["results"]) != 8)):
         try:
             item["trial"] = probe(item["name"])
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:

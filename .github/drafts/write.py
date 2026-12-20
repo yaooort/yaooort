@@ -61,6 +61,8 @@ def model_copy(facts, excerpt):
         evidence = {"name": facts["name"], "materials": material}
         if facts["name"] == ANARLOG:
             excerpt = "Rust / GPUI。SQLite 的查询条件只有标题或 ID。week-18 是同名周会中较新的一场。"
+        if "machines" in facts:
+            evidence["materials"] = re.sub(r"```bash.*?```", "", material, flags=re.DOTALL)
         if excerpt:
             evidence["readme"] = excerpt[:700]
         data = {
@@ -109,6 +111,8 @@ def model_copy(facts, excerpt):
                 if not isinstance(answer[k], str):
                     raise TypeError("Expected text")
                 answer[k] = answer[k].replace("`", "").replace("；", "。").strip()
+            if "？" in answer["lead"]:
+                answer["lead"] = answer["lead"].split("？", 1)[0] + "？"
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
             if len(answer["lead"]) < 10 or not re.search(r"[。！？][”’]?$", answer["lead"]):
                 raise ValueError("Expected Chinese prose")

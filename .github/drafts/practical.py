@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import market
 from experiment import ANARLOG, TAG
 
-REVISION = 5
+REVISION = 6
 
 
 def current_version(entry, kind):
@@ -30,7 +30,7 @@ def mac_sections(f):
         "| --- | --- | --- | --- | --- |",
     ]
     perf = [
-        f"[llama.cpp 的公开记录]({market.BENCH})用的是 Llama 2 7B，Q4_0 量化。pp512 看读入，tg128 看生成，单位都是 token/s。",
+        f"[llama.cpp 的公开记录]({market.BENCH})用的是 Llama 2 7B，Q4_0 量化。Metal 后端。pp512 测读入 512 个 token，tg128 测生成 128 个 token，单位都是 token/s。",
         "",
         "| 芯片 | pp512 | tg128 | 生成 128 个 token 约需 |",
         "| --- | --- | --- | --- |",
@@ -42,7 +42,7 @@ def mac_sections(f):
         perf.append(
             f"| [{r['chip']}]({r['source']}) | {r['pp']:.2f} | {r['tg']:.2f} | {128 / r['tg']:.2f} 秒 |"
         )
-    perf += ["", "最后一列按 128 ÷ tg128 估算，没算模型加载和读入提示词的时间。"]
+    perf += ["", "最后一列用 128 除以 tg128，没算加载模型和读入提示词的时间。"]
     if rows[0]["kind"] == "新机":
         config += [
             "",
@@ -57,11 +57,26 @@ def mac_sections(f):
             "",
             f"这组是芯片及 GPU 核数对应的参考跑分，构建版本 `{rows[0]['build']}`。原表未逐台列出内存，不能当成在售整机的实测。",
         ]
+    perf.extend(
+        [
+            "",
+            "想拿自己的 Mac 对一下，可以照着原帖跑。下面只取 Q4_0 这一档，先装好 Git 和 CMake。",
+            fence(
+                "git clone https://github.com/ggml-org/llama.cpp.git\n"
+                "cd llama.cpp\n"
+                f"git checkout {rows[-1]['build']}\n"
+                "cmake -B build\ncmake --build build --target llama-bench -j\n"
+                "./build/bin/llama-bench -hf ggml-org/Llama-2-7B-GGUF:Q4_0 -p 512 -n 128 -ngl 99 --delay 30"
+            ),
+        ]
+        if rows[0]["kind"] == "新机"
+        else []
+    )
     low, high = rows[0], rows[-1]
     math = (
-        f"拿 {low['chip']} 和 {high['chip']} 算一下。\n\n"
-        f"- 差价 {high['cny']:,} − {low['cny']:,} = {high['cny'] - low['cny']:,} 元。\n"
-        f"- 连续生成 500 个 token，按这组速度估算，分别要 {500 / low['tg']:.1f} 秒和 {500 / high['tg']:.1f} 秒。"
+        "只算输出，每次生成 500 个 token。\n\n"
+        f"- {high['chip']} 和 {low['chip']} 差价 {high['cny']:,} − {low['cny']:,} = {high['cny'] - low['cny']:,} 元。\n"
+        + "\n".join(f"- {r['chip']} 大约要 {500 / r['tg']:.1f} 秒。" for r in rows)
     )
     return [
         ("先把配置和价格列一下", "\n".join(config)),
@@ -136,13 +151,23 @@ def trial_sections(f):
             ("准备测试文件", fence(trial["input"])),
             ("命令和实际输出", example(1)),
         ]
-    if len(rows) != 7 or "week-18" not in rows[2]["stdout"] or "改到下周一上线" not in rows[6]["stdout"]:
+    if len(rows) != 8 or any(
+        needle not in rows[n]["stdout"]
+        for n, needle in (
+            (2, "week-18"),
+            (2, "week-11"),
+            (3, "No meetings found."),
+            (6, "12:Speaker 1: 原定周五上线。"),
+            (6, "16:Speaker 1: 改到下周一上线。"),
+            (7, "回归还没跑完。"),
+        )
+    ):
         raise ValueError("Missing output")
     doctor = json.loads(rows[1]["stdout"])["data"]
     if not doctor["ready"] or not doctor["database"]["opened_read_only"]:
         raise ValueError("Cannot read fixture")
     setup += [
-        f"取 [Anarlog {TAG.removeprefix('desktop_v')} 的 ARM64 安装包](https://github.com/{name}/releases/tag/{TAG})，单独装里面的 CLI。",
+        f"Anarlog 是用 Rust 写的会议记录工具。下载 [Anarlog {TAG.removeprefix('desktop_v')} 的 ARM64 安装包](https://github.com/{name}/releases/tag/{TAG})，单独装里面的 CLI。",
         fence(trial["install"] + "\n" + rows[0]["cmd"]),
         fence(rows[0]["stdout"], "text"),
         f"测试库用[这个版本的表结构](https://github.com/{name}/tree/{TAG}/crates/db-app/migrations)创建，写入两场同名周会、三句话和一条摘要。数据是预先写好的，没录音，也没调用模型转写。",
@@ -181,6 +206,8 @@ def trial_sections(f):
                     example(5),
                     "导出命令退出码为 0，没有标准输出。直接查文件。",
                     example(6),
+                    "第 8 行是摘要。第 12 行说周五，第 16 行又改到下周一。把中间几行一起打出来。",
+                    example(7),
                 ]
             ),
         ),
@@ -200,28 +227,28 @@ STYLE = """给个人技术博客写一篇中文操作笔记。读者是开发者
 硬件只接受当日中国大陆可下单的对应配置总价。拒绝缺货、海外、首发价、优惠猜测、低配起价。不同机器必须同模型同量化同负载，交代线程和构建差异，不能把公开数据说成自己实测。
 Rust 文章只描述本次 Linux ARM64 日志能证明的行为。区分程序实际输出和测试数据。不要声称验证了桌面端、真实录音或模型质量。
 不许写套话、推广、总结、星数、未提供的数字或参数，不要出现标题党。不要输出任何代码、格式标记或链接。
-严格输出一个 JSON 对象，六个键名固定。title 是平实的中文短标题，summary 是自然的中文搜索摘要。lead 只写开头的问题，必须以问号收尾，另外三段各一两句话。
+严格输出一个 JSON 对象，六个键名固定。title 是平实的中文短标题，summary 是自然的中文搜索摘要。lead 只写一句问句，问号后停止。purpose、method、limits 各只写一句话，最多 45 字，互不重复。
 {"title":"标题","summary":"摘要","lead":"导语","purpose":"第一节的补充","method":"第二节的补充","limits":"第三节的补充"}
-每个字段必须含中文，句子完整。
+每个字段必须含中文，句子完整。保留型号原文，不要换算参数量，严禁输出“亿”“参数”或推测任何未提供的数值。
 """
 
 
 def brief(f):
     if "machines" in f:
         return (
-            "标题点明 Mac 和 Llama 2 7B 跑分。lead 问清如果只跑这一个模型，有没有必要加预算。"
-            "purpose 不要自行计算差价。讲清楚含屏幕的笔记本和台式机比价要注意什么，不要重复表格。"
-            "method 解释读入和逐字生成要看哪列。limits 结合每次只跑这个模型会怎么选，明确没有测长上下文或多人并发。"
-            "不要编造购机经历或直接给出新数字。"
+            "标题和摘要用 Mac 和 Llama 2 7B 原名，禁止翻译 7B、写参数量、臆造型号。lead 问一个关于本地跑模型贵多少快多少的具体问题。"
+            "purpose 只提醒如果家里没有显示器，比较整机预算还要考虑什么。"
+            "method 说明只关心聊天时屏幕上出字快慢应看哪一列。"
+            "limits 给出只跑这个模型、自己一个人用的选择和理由，明确没有测长上下文和并发。"
         )
     if "records" in f:
         return "从选择配置的角度写，解释价差和等待时间，给出只针对表内测试的具体判断。"
     if f["name"] == ANARLOG:
         return (
-            "标题含 Anarlog、会议记录和 Markdown。lead 从搜不到周会上提到的上线时间说起。"
-            "purpose 交代这是用 Rust 写的会议工具，测试的是命令行如何读 SQLite。"
-            "method 从两条查询结果中选出要查的日期和 ID，解释为何选这条。"
-            "limits 说明摘要和原话都在同一个导出文件里，周五改到下周一要看哪两句。别重复命令和输出。"
+            "标题写 Anarlog、会议记录、Markdown。lead 用第一人称提问，记不清会上定的是周五还是下周一上线，怎么查原话？不要提前给答案。"
+            "purpose 只解释只读打开 SQLite 对这次查会议有什么用，不描述其他功能。"
+            "method 只写一件事。两次周会的标题一样，按日期挑最近一场，用 week-18 这个 ID 取得正文。"
+            "limits 解释只看摘要会漏掉哪条改期原因。不要重复行号、命令，不要说会议搜不到。"
         )
     return (
         "根据项目定位和真实命令，用短句说明安装环境、示例输入、输出如何判断成功。不要重写命令或演示数据。"
