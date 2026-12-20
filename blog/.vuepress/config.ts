@@ -53,6 +53,14 @@ export default defineUserConfig({
 
   bundler: viteBundler(),
 
+  // Vercel 上含 + 的文章链接需要编码，静态文件名仍保留原字符。
+  extendsPage(page) {
+    if (page.path.includes("+")) {
+      page.path = page.path.replace(/\+/g, "%2B");
+      page.data.path = page.path;
+    }
+  },
+
   theme: gungnirTheme({
     repo: "yaooort/yaooort",
     editLink: false,
