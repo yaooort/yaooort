@@ -31,15 +31,18 @@ class Trial(unittest.TestCase):
             ]
         }
         archive = {"name": "oort-drafts-20261220-4-1", "expired": False, "id": 2, "workflow_run": {"id": 4}}
-        response = [runs, {"artifacts": [archive]}, payload.getvalue()]
+        archive["created_at"] = "2026-12-20T10:00:00Z"
+        older = {**archive, "id": 999, "created_at": "2026-12-20T09:00:00Z"}
+        response = [runs, {"artifacts": [older, archive]}, payload.getvalue()]
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch.dict(os.environ, GITHUB_ACTIONS="true"),
-            patch.object(collect, "fetch", side_effect=response),
+            patch.object(collect, "fetch", side_effect=response) as fetch,
         ):
             folder = Path(tmp, "week")
             folder.mkdir()
             collect.restore(folder)
+            self.assertTrue(fetch.call_args.args[0].endswith("/artifacts/2/zip"))
             self.assertEqual(
                 sorted(x.name for x in Path(tmp).rglob("*") if x.is_file()),
                 ["ai-hardware.md", "index.json"],
@@ -187,6 +190,18 @@ class Trial(unittest.TestCase):
         ):
             self.assertIsNone(practical.commands(raw.replace(b"tool list", bad), "owner/tool"))
         self.assertIsNone(practical.commands(raw, "owner/another"))
+
+    def test_editorial_checks(self):
+        draft = {
+            "title": "硬件笔记",
+            "summary": "配置价格",
+            "lead": "占用 18.4 GB。",
+            "sections": [["配置", "内存"], ["跑分", "比较"]],
+        }
+        write.validate(draft, {}, "18.40 GB")
+        for text in ("占用 18 GB。", "数据不出机器。", "读取最后一列 DATE。", "第一列是 ID。"):
+            with self.assertRaises(ValueError):
+                write.validate({**draft, "lead": text}, {}, "18.40 GB")
 
     def test_reference_price_excludes_other_memory_tiers(self):
         item = {

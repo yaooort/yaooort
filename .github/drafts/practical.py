@@ -2,7 +2,7 @@
 
 import re
 
-REVISION = 2
+REVISION = 3
 RYZEN = "ai:ryzen-ai-max-plus-395-128gb"
 ANARLOG = "rust:900550981"
 
@@ -119,7 +119,10 @@ def ryzen_sections():
     ]
     for name, slots, usb, day, cn, cn_url, us, us_url in SYSTEMS:
         cfg.append(f"| {name} | {slots} | {usb} | [{cn:,} 元]({cn_url})（{day}） | [${us:,}]({us_url}) |")
-    cfg += ["", "美区价格取自 2026-12-20，选的都是美规 128GB＋2TB。国行一列是历史价格。"]
+    cfg += [
+        "",
+        "美区按 2026-12-20 两家官网美规 128GB＋2TB 的标价算，铭凡便宜 180 美元。国行一列是各自上市时的价格。",
+    ]
     scores = [
         "2026-04-26 的公开记录。Ryzen AI Max+ 395 / 128GB，llama.cpp b8672，Gemma 4 26B A4B IT，上下文设为 16384，并发 1，每次输出 128 个 token。",
         "",
@@ -136,12 +139,13 @@ def ryzen_sections():
         "每档各一条记录。最后一列按 500 ÷ 生成速度算，只算输出，不含加载模型和读入提示词的时间。",
     ]
     other = sweep_url("qwen3-5-27b-q4-k-m")
+    recipe = other.replace("/speed-sweep/", "/recipe/").replace("-sweep.json", ".json")
     return [
         ("配置及价格", "\n".join(cfg)),
         ("Gemma 4 跑分", "\n".join(scores)),
         (
             "换个模型再看一下",
-            f"同一平台还有一条 [Qwopus3.5-27B-v3]({other}) 的记录（[模型与引擎]({other.replace('/speed-sweep/', '/recipe/').replace('-sweep.json', '.json')})）。Q4_K_M，上下文设为 32768，并发 1，生成速度 12.97 token/s。按上面的算法，500 ÷ 12.97 ≈ 38.6 秒。",
+            f"同一平台还有一条 [Qwopus3.5-27B-v3]({other}) 的记录（[模型与引擎]({recipe})）。Q4_K_M，上下文设为 32768，并发 1，生成速度 12.97 token/s。按上面的算法，500 ÷ 12.97 ≈ 38.6 秒。",
         ),
     ]
 
@@ -158,10 +162,11 @@ def anarlog_sections():
             "安装 Anarlog",
             "\n\n".join(
                 [
-                    "环境用 macOS 15 或以上，已安装 Homebrew。本文对照的是 [Anarlog 2.0.20](https://formulae.brew.sh/cask/anarlog)。",
+                    "环境用 macOS 15 及以上版本，装好 Homebrew。下面按 [Anarlog 2.0.20](https://formulae.brew.sh/cask/anarlog) 的版本整理。",
                     shell("brew install --cask anarlog\nopen -a Anarlog"),
                     f"第一次打开先按提示完成初始化。到 [Settings → Integrations → Advanced → CLI & MCP]({docs}/installation)，点 `Install`。Mac App Store 版没有这个安装选项。",
                     shell('export PATH="$HOME/.local/bin:$PATH"\nanarlog --version\nanarlog --json doctor'),
+                    "这行 `export` 只对当前终端生效。如果新开窗口又提示 `command not found`，先试一下 `~/.local/bin/anarlog --version`。",
                 ]
             ),
         ),
@@ -171,7 +176,7 @@ def anarlog_sections():
                 [
                     f"没有现成的会议就用[自带的示例]({docs}/quickstart)。打开 `Welcome to Anarlog`，点 `Join & record`，播完停止录音，等 `Transcript` 里有文字。",
                     shell("anarlog meetings list --limit 5"),
-                    f"按时间和标题找到刚才那条，复制[最后一列 ID]({tag}/apps/cli/src/commands/meetings.rs)。",
+                    f"[列表]({tag}/apps/cli/src/commands/meetings.rs)第一列是 `DATE`，最后一列是 `ID`。复制刚才那场会议的 ID。",
                 ]
             ),
         ),
@@ -179,7 +184,7 @@ def anarlog_sections():
             "导出 Markdown",
             "\n\n".join(
                 [
-                    "把第一行引号里的内容换成刚才复制的 ID。下面几行在同一个终端里执行。",
+                    "把第一行引号里的内容替换掉。下面会在主目录新建一个文件夹，把导出路径打印出来，再用文本编辑器打开文件。",
                     shell(
                         """MEETING_ID='替换成会议ID'
 out=$(mktemp -d "$HOME/anarlog.XXXXXX") &&
@@ -199,23 +204,24 @@ def brief(facts):
     """Each paragraph has a concrete job following an evidence block."""
     if facts.get("id") == RYZEN:
         return (
-            "用 Ryzen AI Max+ 395 写一篇个人装机笔记，题目点明 128GB、迷你主机和跑分。"
-            "lead：直接问同一颗处理器，按各自的国行上市价铭凡贵 1900 元，钱花在哪。"
-            "purpose：结合两个盘位和扩展槽，用第一人称说如果准备再装一块 PCIe 4.0 ×4 SSD 会选哪台，为什么。"
-            "两台都带双万兆。按今天美区标价铭凡反而便宜 180 美元，不能跨地区跨时间直接比较。"
-            "method：只算一笔账，Q8_0 比 Q4_K_M 峰值多占 9.37 GB，生成 500 个 token 约多等 3 秒。"
-            "不能由速度判断回答质量。limits：解释同为 Q4_K_M 换了模型和上下文不能套用前面的速度，"
-            "记录只标明平台，没有区分两台品牌机，不能据此给两台机器排名。别再重复前三段。"
+            "用 Ryzen AI Max+ 395 写个人装机笔记。title 含 Ryzen AI Max+ 395、128GB、迷你主机和跑分。"
+            "lead 只问一句：按各自国行上市价算，两台主机处理器、内存、硬盘都一样，铭凡贵的 1900 元花在哪？"
+            "purpose 写清我怎么选。要给模型文件再加一块全速 PCIe 4.0 ×4 SSD 就选零刻，"
+            "因为它的第二个 M.2 也是 ×4。要插扩展卡或用 80Gbps 的 USB4 再看铭凡。"
+            "method 只写 Q8_0 比 Q4_K_M 峰值多占 9.37 GB，生成 500 个 token 约多等 3 秒。"
+            "不能由速度判断回答质量。不要再算别的数字。"
+            "limits 两句话：同为 Q4_K_M 换了模型和上下文不能套用上面的速度。跑分只标了平台，"
+            "没有区分两台品牌机，不能给两台整机排名。"
         )
     if facts.get("id") == ANARLOG:
         return (
-            "题目包含 macOS、Anarlog、导出 Markdown。lead：从想把一场会议的记录存到项目目录说起，"
-            "简短交代它用 Rust 和 GPUI 写，会议存在本地 SQLite。"
-            "purpose：提示 brew 只装桌面版，若命令找不到，区分 CLI 没装与终端没找到 ~/.local/bin，"
-            "export 只在这个终端窗口有效。不要重抄步骤。"
-            "method：列表按本地库读取。举一个怎么选对 ID 的例子，如同名周会要核对 DATE。"
-            "limits：指出导出的 meeting.md 在用户主目录刚建的 anarlog. 开头的目录下。"
-            "完整 Markdown 可能带着逐字稿，发给别人前打开看一眼。"
+            "title 写 macOS 下用 Anarlog 导出会议记录到 Markdown。"
+            "lead 以想找周会上改上线日期时说的原话开头。项目用 Rust 和 GPUI 写，命令行默认读本地 SQLite 里的笔记。"
+            "只说默认读取位置，禁止绝对化隐私承诺，转写也可选云服务。"
+            "以下三段每段只补一句话，不要再叙述表格、代码、安装过程或导出路径。"
+            "purpose 只解释 doctor 返回 ready 为 false 时，先打开桌面端让它创建 app.db，自定义过数据目录就核对路径。"
+            "method 只举个同名周会按日期选对记录的小例子，不要写命令或列的位置。"
+            "limits 以开头的实例收尾，找改期原话要在完整逐字稿里搜关键词，单看摘要可能漏掉改口前后的话。"
         )
     if facts.get("id", "").startswith("ai:"):
         return (
@@ -237,5 +243,5 @@ STYLE = """你在给个人技术博客写中文笔记。读者也会敲命令。
 表格、命令、资料链接会由程序原样排在每段之前。段落只补充有用的解释。不要逐项复述表格或生成新命令和参数。
 严格输出一个 JSON 对象，只有 title、summary、lead、purpose、method、limits 六个字符串，各自有中文。
 title 用普通短标题，40 字以内。summary 是不超过 80 字的搜索摘要。lead 直接开篇。
-其余三段各 1 到 3 句，长短随内容。少用形容词。每段写到句号或问号结束。不要 Markdown、链接或额外字段。
+其余三段各 1 到 3 句，长短随内容。少用形容词。每段写到句号或问号结束。允许 Markdown 这个术语，禁止输出格式标记、链接或额外字段。
 """

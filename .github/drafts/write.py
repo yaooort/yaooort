@@ -86,6 +86,8 @@ def model_copy(facts, excerpt):
         headings = [title for title, _ in blocks]
         prompt = STYLE + brief(facts)
         material = re.sub(r"\(https://[^)]+\)", "", "\n\n".join(text for _, text in blocks))
+        if facts.get("id") == ANARLOG:
+            excerpt = "Anarlog 2.0.20，Rust / GPUI。CLI 默认读本地 SQLite 里的笔记。转写和摘要服务可单独配置，录音文件单独保存。"
         evidence = {"name": facts["name"], "materials": material, "readme": excerpt}
         data = {
             "model": model,
@@ -131,8 +133,17 @@ def model_copy(facts, excerpt):
                 answer[k] = answer[k].replace("`", "").strip()
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
             validate(answer, {"name": facts["name"]}, material + "\n" + brief(facts) + "\n" + excerpt)
-        except (KeyError, ValueError, TypeError):
-            return None, "模型稿未通过内容校验"
+        except (KeyError, ValueError, TypeError) as exc:
+            # Only disclose fixed validator codes, never log any part of the provider response.
+            reasons = {
+                "Expected Chinese prose": "中文段落",
+                "Expected plain text": "正文格式",
+                "Unverified parameter count": "参数量",
+                "Unverified number": "数字来源",
+                "Invalid section count or title": "标题或摘要长度",
+                "Read the CLI docs": "命令行说明",
+            }
+            return None, "模型稿未通过内容校验（" + reasons.get(str(exc), "字段") + "）"
         return answer, "模型中文稿"
     except HTTPError as exc:
         return None, f"接口 HTTP {exc.code}"
@@ -158,6 +169,13 @@ def validate(answer, facts, excerpt):
         k: v for k, v in facts.items() if k not in ("id", "sample") and not str(v).startswith("https:")
     }
     available = (json.dumps(sources, ensure_ascii=False) + excerpt).replace(",", "")
+
+    def numerals(text):
+        # Treat 18.40 and 18.4 as equal, without allowing 18 as a substring of 18.4.
+        for value in re.findall(r"(?<!\d)\d+(?:\.\d+)*", text.replace(",", "")):
+            yield value.rstrip("0").rstrip(".") if value.count(".") == 1 else value
+
+    allowed = set(numerals(available))
     for part in parts:
         if not isinstance(part, str) or not re.search(r"[\u4e00-\u9fff]", part) or len(part) > 900:
             raise ValueError("Expected Chinese prose")
@@ -167,11 +185,16 @@ def validate(answer, facts, excerpt):
             re.IGNORECASE,
         ):
             raise ValueError("Expected plain text")
+        if re.search(
+            r"不出机器|不离开本机|全部?存在本地|最后一列.{0,5}DATE|第一列.{0,5}ID|brew install |anarlog meetings ",
+            part,
+            re.IGNORECASE,
+        ):
+            raise ValueError("Read the CLI docs")
         if any(count not in available for count in PARAM_COUNT.findall(part)):
             raise ValueError("Unverified parameter count")
-        for number in re.findall(r"(?<!\d)\d+(?:\.\d+)*", part.replace(",", "")):
-            if not re.search(r"(?<!\d)(?<!\d\.)" + re.escape(number) + r"(?!\d|\.\d)", available):
-                raise ValueError("Unverified number")
+        if not allowed.issuperset(numerals(part)):
+            raise ValueError("Unverified number")
 
 
 def layout(f):

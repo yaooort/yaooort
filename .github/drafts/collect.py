@@ -75,7 +75,8 @@ def restore(folder):
         if any(r["conclusion"] == "success" and r["id"] in trusted for r in runs):
             raise RuntimeError("Earlier draft archive missing. Refusing to lose deduplication history.")
         return
-    latest = max(valid, key=lambda a: a["id"])
+    # Artifact IDs are not chronological across GitHub storage partitions.
+    latest = max(valid, key=lambda a: (a["created_at"], a["id"]))
     data = fetch(f"{root}/artifacts/{latest['id']}/zip", binary=True)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         if "index.json" not in archive.namelist() or sum(f.file_size for f in archive.infolist()) > 4000000:
