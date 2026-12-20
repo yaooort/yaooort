@@ -9,8 +9,9 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import ai
 import qwen4
-from collect import FIRST, LAST
+from collect import FIRST
 from practical import ANARLOG, REVISION, STYLE, brief, current_version, layout
 
 
@@ -114,12 +115,25 @@ def model_copy(facts, excerpt):
                 answer[k] = answer[k].replace("`", "").replace("；", "。").strip()
             if "？" in answer["lead"]:
                 answer["lead"] = answer["lead"].split("？", 1)[0] + "？"
+            if facts.get("story") in ("compare", "gguf"):
+                answer["title"], answer["summary"], _ = ai.metadata(facts)
+            if facts.get("story") and not all(answer.get(k) for k in ("purpose", "method", "limits")):
+                raise ValueError("Expected Chinese prose")
             if facts.get("id") == qwen4.TOPIC:
                 answer["title"], answer["summary"] = qwen4.metadata(facts)
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
             if len(answer["lead"]) < 10 or not re.search(r"[。！？][”’]?$", answer["lead"]):
                 raise ValueError("Expected Chinese prose")
-            validate(answer, {"name": facts["name"]}, material + "\n" + brief(facts) + "\n" + excerpt[:700])
+            validate(
+                answer,
+                {"name": facts["name"]},
+                material
+                + "\n"
+                + brief(facts)
+                + "\n"
+                + excerpt[:700]
+                + ("\n" + str(ai.metadata(facts)[:2]) if facts.get("story") else ""),
+            )
         except (KeyError, ValueError, TypeError) as exc:
             # Only disclose fixed validator codes, never log any part of the provider response.
             reasons = {
@@ -209,7 +223,9 @@ def base_copy(facts):
 
 def render(day, kind, f, copy, mode):
     slug = re.sub("[^a-z0-9.-]+", "-", f["name"].lower()).strip(".-")
-    slug = kind + "-" + slug
+    if f.get("story") == "compare":
+        slug = f["model"].lower() + "-" + "-vs-".join(r["key"].lower().replace(" ", "-") for r in f["runs"])
+    slug = kind + "-" + re.sub("[^a-z0-9-]+", "-", slug).strip("-")
     url = f"https://www.yaooort.com/post/{day.replace('-', '/')}/{slug}/"
     title, description = prose(copy["title"]), prose(copy["summary"])
     if kind == "rust":
@@ -221,21 +237,42 @@ def render(day, kind, f, copy, mode):
             description = f"{project} 命令行实跑。{description}"
     else:
         tags = ["本地 AI", "Mac", "llama.cpp"] if "machines" in f else ["本地 AI", "硬件"]
+        if f.get("story"):
+            default, desc, tags = ai.metadata(f)
+            if f["story"] == "release":
+                if f["name"] not in title:
+                    title = f["name"] + " · " + title
+                if f["name"] not in description:
+                    description = f["name"] + " " + description
+            else:
+                title, description = default, desc
         if "observations" in f:
             tags.extend([f["model"], "llama.cpp"])
             title, description = qwen4.metadata(f)
+    banner = "/img/home-bg/7.jpeg" if kind == "ai" else "/img/home-bg/5.jpg"
+    image = "https://www.yaooort.com" + banner
     schema = {
+        "image": image,
         "@context": "https://schema.org",
         "@type": "BlogPosting",
         "headline": title,
         "description": description,
         "inLanguage": "zh-CN",
         "url": url,
+        "mainEntityOfPage": url,
+        "datePublished": day,
+        "dateModified": day,
+        "keywords": tags,
         "author": {"@type": "Person", "name": "Oort"},
     }
     metadata = {
         "layout": "Post",
+        "headerImage": banner,
+        "useHeaderImage": True,
+        "headerMask": "rgba(20, 29, 42, .55)",
         "draft": True,
+        "oortTopic": f["id"].lower(),
+        "oortCategory": kind,
         "title": title,
         "subtitle": description,
         "description": description,
@@ -246,14 +283,24 @@ def render(day, kind, f, copy, mode):
         "tags": tags,
         "head": [
             ["link", {"rel": "canonical", "href": url}],
+            ["meta", {"property": "og:image", "content": image}],
             ["meta", {"property": "og:type", "content": "article"}],
             ["meta", {"property": "og:title", "content": title}],
+            ["meta", {"property": "og:url", "content": url}],
+            ["meta", {"property": "og:locale", "content": "zh_CN"}],
+            ["meta", {"name": "twitter:card", "content": "summary"}],
+            ["meta", {"name": "twitter:title", "content": title}],
+            ["meta", {"name": "twitter:description", "content": description}],
             ["meta", {"property": "og:description", "content": description}],
             ["script", {"type": "application/ld+json"}, json.dumps(schema, ensure_ascii=False)],
         ],
     }
     rows = [f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in metadata.items()]
     status = "第三方公开跑分" if kind == "ai" else "GitHub Actions 实跑 · 模拟输入"
+    if f.get("story") == "release":
+        status = "官方更新记录"
+    if f.get("story") == "gguf":
+        status = "模型文件清单"
     body = [
         "---",
         *rows,
@@ -278,13 +325,24 @@ def render(day, kind, f, copy, mode):
     if kind == "rust":
         repo = link(f["url"], {"github.com"})
         body.extend(["", f"项目地址 [{prose(f['name'])}]({repo})"])
-    body.append("")
+    intro = "不想在本地常驻模型，" if kind == "ai" else "给脚本接大模型时，"
+    body.extend(
+        [
+            "",
+            "---",
+            "",
+            "> **广告 · 自家服务**　"
+            + intro
+            + '可以用我的 <a href="https://demuxhub.com/" rel="sponsored nofollow noopener" target="_blank">DemuxHUB 大模型 API 中转站</a>。支持 OpenAI 兼容接口。',
+            "",
+        ]
+    )
     return f"{day}/{slug}.md", "\n".join(body)
 
 
 def write(folder, day):
-    if not FIRST <= date.fromisoformat(day) <= LAST:
-        raise ValueError("Outside the trial")
+    if date.fromisoformat(day) < FIRST:
+        raise ValueError("Invalid date")
     state = folder / "index.json"
     history = json.loads(state.read_text()) if state.exists() else {}
     current, readme = json.loads((folder.parent / "input.json").read_text())
@@ -293,9 +351,9 @@ def write(folder, day):
     current["files"] = prior.get("files", {})
     current["revisions"] = prior.get("revisions", {})
     summary = [
-        f"# 第 {(date.fromisoformat(day) - FIRST).days + 1}/7 天 · {day}",
+        f"# AI 和 Rust · {day}",
         "",
-        "仅供审阅，未写入博客或部署。",
+        "已先保存草稿，发布状态见后续步骤。",
         "",
     ]
     for kind, facts in prior.get("subjects", {}).items():
@@ -310,6 +368,9 @@ def write(folder, day):
                 continue
             raise ValueError("Evidence missing")
         copy, result = model_copy(facts, readme if kind == "rust" else "")
+        if not copy and os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("OPENAI_API_KEY"):
+            print("Retry", kind, result)
+            copy, result = model_copy(facts, readme if kind == "rust" else "")
         mode = "model" if copy else "basic"
         if not copy:
             if current["modes"].get(kind) == "model":
@@ -329,14 +390,21 @@ def write(folder, day):
         current["files"][kind] = path
         current["modes"][kind] = mode
         summary.append(f"- {prose(copy['title'])}（{result}）")
+    report = folder.parent / "sources.json"
+    if report.exists():
+        info = json.loads(report.read_text())
+        (folder / "sources.json").write_text(report.read_text())
+        summary.extend(["", "### 本次来源", "", "| 数据源 | 读取结果 |", "| --- | --- |"])
+        for key, rec in info.items():
+            summary.append(f"| [{key}]({rec['url']}) | {rec['count'] or rec['status']} |")
     summary += ["- " + problem for problem in current["issues"]]
     history[day] = current
     ids = [f["id"] for row in history.values() for f in row["subjects"].values()]
-    if len(ids) != len(set(ids)) or len(history) > 7:
+    if len(ids) != len(set(ids)) or len(history) > 9:
         raise ValueError("Repeated subject or unexpected date")
     state.write_text(json.dumps(history, ensure_ascii=False, indent=2) + "\n")
     contents = [
-        "# Oort · 七天中文草稿",
+        "# Oort · 每日中文草稿",
         "",
         "按日期打开 Markdown 文件。基础稿使用公开数据及操作示例，模型稿须核对事实。",
         "",

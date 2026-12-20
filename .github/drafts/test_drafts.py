@@ -15,10 +15,9 @@ import write
 
 
 class Trial(unittest.TestCase):
-    def test_only_seven_dates(self):
-        self.assertEqual((collect.LAST - collect.FIRST).days, 6)
+    def test_reject_before_launch(self):
         with self.assertRaises(ValueError):
-            write.write(Path("."), "2026-12-27")
+            write.write(Path("."), "2026-12-19")
 
     def test_artifact_restores_only_review_files(self):
         payload = io.BytesIO()
@@ -179,7 +178,9 @@ class Trial(unittest.TestCase):
             self.assertIn(label, summary)
         self.assertIn("0.52 秒", text)
         self.assertTrue(
-            practical.current_version({"modes": {"rust": "model"}, "revisions": {"rust": 6}}, "rust")
+            practical.current_version(
+                {"modes": {"rust": "model"}, "revisions": {"rust": practical.REVISION["rust"]}}, "rust"
+            )
         )
         facts["observations"][0]["model"] = "other"
         with self.assertRaises(ValueError):

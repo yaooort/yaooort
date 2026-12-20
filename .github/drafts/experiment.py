@@ -19,6 +19,16 @@ SHA = "d966d323f2ba0d667750f92d615ce1112f64842112c53c2bff1df5e367a38fa3"
 MIGRATIONS = "c0508645adec29a11baed0572c688c561aa73ee0d144cc2575dca47a96f9cdf8"
 # Values and command lines are maintained here, not supplied by repositories or the LLM.
 PACKAGES = {
+    "lsd-rs/lsd": ("lsd", "lsd", "lsd --color never --icon never app.log", "app.log"),
+    "ducaale/xh": ("xh", "xh", "xh --offline --print=B POST https://example.org action=retry", "retry"),
+    "sharkdp/vivid": ("vivid", "vivid", "vivid themes", "snazzy"),
+    "ajeetdsouza/zoxide": ("zoxide", "zoxide", "zoxide init bash --no-cmd", "zoxide"),
+    "dalance/procs": ("procs", "procs", "procs --color disable --sortd pid", "python"),
+    "starship/starship": ("starship", "starship", "starship preset --list", "plain-text-symbols"),
+    "rust-lang/mdBook": ("mdbook", "mdbook", "mdbook init --force --title Demo book", "book"),
+    "dandavison/delta": ("git-delta", "delta", "delta --list-languages", "Rust"),
+    "BLAKE3-team/BLAKE3": ("b3sum", "b3sum", "b3sum app.log", "app.log"),
+    "luser/rustfilt": ("rustfilt", "rustfilt", "rustfilt _ZN4demo4mainE", "demo::main"),
     "BurntSushi/ripgrep": ("ripgrep", "rg", "rg -n error app.log", "2:error disk full"),
     "sharkdp/bat": ("bat", "batcat", "batcat --style=plain --color=never app.log", "error disk full"),
     "sharkdp/fd": ("fd-find", "fdfind", "fdfind -e log", "app.log"),
@@ -28,7 +38,7 @@ PACKAGES = {
         "hyperfine --warmup 1 --runs 3 --shell=none 'wc -l app.log'",
         "Time",
     ),
-    "casey/just": ("just", "just", "just --list", "lines"),
+    "casey/just": ("just", "just", "just lines", "3 app.log"),
     "chmln/sd": ("sd", "sd", "sd -p error ERROR app.log", "ERROR disk full"),
     "bootandy/dust": ("du-dust", "dust", "dust -c -b app.log", "app.log"),
     "XAMPPRocky/tokei": ("tokei", "tokei", "tokei demo.rs", "Rust"),
@@ -91,13 +101,6 @@ def prepare(name, work):
         seed(archive, work / "app.db")
         binary = "anarlog-cli"
         install = f"curl -fL -o anarlog.deb {DEB}\necho '{SHA}  anarlog.deb' | sha256sum -c -\ndpkg-deb -x anarlog.deb pkg\ninstall -Dm755 pkg/usr/bin/anarlog-cli ./bin/anarlog-cli\nexport PATH=\"$PWD/bin:$PATH\""
-    else:
-        pkg, binary, _, _ = PACKAGES[name]
-        subprocess.run(["sudo", "apt-get", "update", "-qq"], check=True, timeout=120)
-        subprocess.run(["apt-get", "download", pkg], cwd=work, check=True, timeout=90)
-        package = next(work.glob("*.deb"))
-        version = subprocess.check_output(["dpkg-deb", "-f", package, "Version"], text=True).strip()
-        install = f'apt-get download {pkg}={version}\ndpkg-deb -x {pkg}_*.deb pkg\nexport PATH="$PWD/pkg/usr/bin:$PATH"'
     subprocess.run(["dpkg-deb", "-x", package, bundle], check=True)
     binary_file = bundle / "usr/bin" / binary
     target = work / "bin" / binary
@@ -106,8 +109,9 @@ def prepare(name, work):
 
 
 def execute(name, work):
-    binary, install = prepare(name, work)
+    image = "python:3.13-slim-trixie"
     if name == ANARLOG:
+        binary, install = prepare(name, work)
         examples = [
             ("anarlog-cli --json doctor", '"ready": true'),
             ("anarlog-cli meetings list --query 项目周会 --limit 5", "week-18"),
@@ -118,11 +122,31 @@ def execute(name, work):
             ("sed -n '12,16p' meeting.md", "回归还没跑完。"),
         ]
     else:
-        _, _, cmd, expected = PACKAGES[name]
+        pkg, binary, cmd, expected = PACKAGES[name]
+        # Resolve runtime libraries from the signed Debian archive in a disposable
+        # image. No checkout, env secrets, runner filesystem or package scripts from GitHub.
+        image = "oort-cli:" + pkg
+        spec = f"FROM python:3.13-slim-trixie\nRUN apt-get update -qq && apt-get install --no-install-recommends -y {pkg}\n"
+        subprocess.run(
+            ["docker", "build", "--quiet", "--tag", image, "-"],
+            input=spec,
+            text=True,
+            timeout=110,
+            check=True,
+        )
+        install = f"sudo apt-get update\nsudo apt-get install -y {pkg}"
         examples = [(cmd, expected)]
+        if binary == "rg":
+            examples.append(("rg -n -C 1 error app.log", "3-info done"))
+        if binary == "fdfind":
+            examples.append(("fdfind -e rs", "demo.rs"))
+        if binary == "batcat":
+            examples.append(
+                ("batcat --style=plain --color=never --line-range 2:2 app.log", "error disk full")
+            )
     # Use only a clean root, known tool, read-only synthetic inputs and private tmpfs.
-    image = "python:3.13-slim-trixie"
-    subprocess.run(["docker", "pull", "--quiet", image], check=True, timeout=110)
+    if name == ANARLOG:
+        subprocess.run(["docker", "pull", "--quiet", image], check=True, timeout=110)
     args = [
         "docker",
         "run",
@@ -140,11 +164,14 @@ def execute(name, work):
         "HOME=/tmp",
         "-e",
         "ANARLOG_DB_PATH=/tmp/demo/app.db",
-        "-v",
-        f"{work}/bin/{binary}:/usr/local/bin/{binary}:ro",
     ]
     if name == ANARLOG:
-        args += ["-v", f"{work}/app.db:/fixture.db:ro"]
+        args += [
+            "-v",
+            f"{work}/app.db:/fixture.db:ro",
+            "-v",
+            f"{work}/bin/{binary}:/usr/local/bin/{binary}:ro",
+        ]
     commands = [(binary + " --version", ""), *examples]
     # Only constant, reviewed commands are passed to this script. stdout and stderr stay separate.
     script = (
@@ -173,7 +200,15 @@ for cmd in """
     for raw, (cmd, expected) in zip(process.stdout.splitlines(), commands, strict=True):
         reported, code, stdout, stderr = json.loads(raw)
         print(f"{cmd} [exit {code}]", ascii(stdout[:360]), ascii(stderr[:220]))
-        if reported != cmd or code or expected not in stdout or "```" in stdout or "::" in stdout:
+        if (
+            reported != cmd
+            or code
+            or expected not in stdout
+            or "```" in stdout
+            or len(stdout) >= 4096
+            or "\x1b" in stdout
+            or (name != ANARLOG and not stdout.strip())
+        ):
             raise ValueError("Missing expected CLI output: " + cmd)
         results.append({"cmd": cmd, "exit": code, "stdout": stdout.rstrip("\n")})
     if name == ANARLOG and not all(
@@ -181,6 +216,8 @@ for cmd in """
     ):
         raise ValueError("Incomplete exported transcript")
     demo = r"printf 'info start\nerror disk full\ninfo done\n' > app.log"
+    if binary == "fdfind":
+        demo += "\n" + r"printf 'fn main() {}\n' > demo.rs"
     if binary == "tokei":
         demo = r"printf 'fn main() {}\n' > demo.rs"
     if binary == "just":
@@ -215,12 +252,17 @@ if __name__ == "__main__":
     target = Path(os.environ["WEEK_DIR"]).parent / "input.json"
     data, excerpt = json.loads(target.read_text())
     item = data["subjects"].get("rust")
-    if item and ("trial" not in item or (item["name"] == ANARLOG and len(item["trial"]["results"]) != 8)):
-        try:
-            item["trial"] = probe(item["name"])
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-            if item["name"] == ANARLOG:
-                raise
-            data["subjects"].pop("rust")
-            data["issues"].append(f"Rust 命令行未通过实跑（{type(exc).__name__}），暂缓写稿")
+    if item:
+        alternatives = item.pop("alternatives", [])
+        for candidate, summary in [(item, excerpt), *alternatives]:
+            try:
+                candidate["trial"] = probe(candidate["name"])
+                data["subjects"]["rust"] = candidate
+                excerpt = summary
+                break
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+                print("CLI example failed", candidate["name"], type(exc).__name__)
+        else:
+            del data["subjects"]["rust"]
+            data["issues"].append("候选 Rust CLI 都未通过输出检查，保留其他草稿")
     target.write_text(json.dumps([data, excerpt], ensure_ascii=False))
