@@ -1,10 +1,12 @@
 ---
 layout: Post
-title: ClickHouse 入门实战，从部署到查询
-subtitle: 在 Docker 中启动 ClickHouse，创建第一张表，练习批量写入、聚合查询和物化视图。
+title: ClickHouse 入门与实战：原理、部署与常用操作
+subtitle: ClickHouse 数据库单机快速上手与核心用法
 author: Oort
 date: 2025-03-17
-headerImage: /img/covers/clickhouse.webp
+useHeaderImage: true
+headerImage: /img/in-post/2025-03-17/header.jpeg
+headerMask: rgb(14, 21, 5, .2)
 permalinkPattern: /post/:year/:month/:day/:slug/
 tags:
   - 数据库

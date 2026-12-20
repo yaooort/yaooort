@@ -1,10 +1,12 @@
 ---
 layout: Post
-title: 用 Docker 部署 Prometheus 和 Grafana
-subtitle: 用 Docker Compose 搭建单机监控，采集 MySQL、Redis 和 Go 服务的指标，再用 Grafana 展示。
+title: Prometheus+Grafana Docker部署初体验
+subtitle: Prometheus+Grafana docker compose 单机监控 mysql redis go gin clickhouse nsq
 author: Oort
 date: 2025-06-20
-headerImage: /img/covers/monitoring.webp
+useHeaderImage: true
+headerImage: /img/in-post/2025-06-20/header.jpeg
+headerMask: rgb(14, 21, 5, .2)
 permalinkPattern: /post/:year/:month/:day/:slug/
 tags:
   - 运维
@@ -265,11 +267,11 @@ func main() {
 
 > 仪表盘模板很多，这里就不一一贴出了，按需导入即可。
 
-<img src="/img/in-post/2025-06-20/123.webp" alt="Grafana 主机 CPU、网络与内存指标" width="1700" height="818" loading="lazy" decoding="async">
+![123](/img/in-post/2025-06-20/123.png)
 
-<img src="/img/in-post/2025-06-20/456.webp" alt="Prometheus 运行时间与采集指标变化" width="1700" height="821" loading="lazy" decoding="async">
+![456](/img/in-post/2025-06-20/456.png)
 
-<img src="/img/in-post/2025-06-20/789.webp" alt="Grafana 服务请求与延迟监控图表" width="1700" height="820" loading="lazy" decoding="async">
+![789](/img/in-post/2025-06-20/789.png)
 
 ## 六、常见问题与 Tips
 
