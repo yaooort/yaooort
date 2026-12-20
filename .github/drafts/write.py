@@ -62,6 +62,10 @@ def model_copy(facts, excerpt):
         prompt = STYLE + brief(facts)
         material = re.sub(r"\(https://[^)]+\)", "", "\n\n".join(text for _, text in blocks))
         evidence = {"name": facts["name"], "materials": material}
+        if facts.get("story") == "release":
+            prompt = ai.RELEASE_PROMPT
+            evidence = {"name": facts["name"], "published": facts["stamp"], "changes": facts["notes"]}
+            material = json.dumps(evidence, ensure_ascii=False)
         if facts["name"] == ANARLOG:
             excerpt = "Rust / GPUI。SQLite 的查询条件只有标题或 ID。week-18 是同名周会中较新的一场。"
         if "machines" in facts or "observations" in facts:
@@ -108,6 +112,8 @@ def model_copy(facts, excerpt):
             raise ValueError("Unexpected answer")
         answer = json.loads(text)
         try:
+            if facts.get("story") == "release":
+                headings = ai.translated(answer, facts)
             if isinstance(answer, dict) and not answer.get("summary") and answer.get("lead"):
                 answer["summary"] = answer["lead"]
             for k in ("title", "summary", "lead", "purpose", "method", "limits"):
@@ -135,10 +141,18 @@ def model_copy(facts, excerpt):
                     answer["purpose"] = "把 justfile 跟项目放在一起，换台机器也能查到常用命令。"
             if facts.get("crate"):
                 task = rustlib.program(facts["crate"], facts.get("method"))[0]
-                answer["title"] = f"Rust 用 {facts['crate']} {task}"
+                answer["title"] = f"Rust {facts['crate']} · {task}"
                 answer["summary"] = (
                     f"{task}。用 {facts['crate']} 写个小程序，附 Cargo 依赖版本、完整代码和 Linux ARM64 下的运行输出。"
                 )
+            if facts.get("crate") == "hashbrown":
+                answer["lead"] = "日志里有三条请求，两条是同一个路径，怎么把每条路径的次数分别记下来？"
+                answer["limits"] = (
+                    "第二次遇到 /posts 时，or_insert(0) 返回的是已有的计数。它不会把上一次的结果清零。"
+                )
+                answer["method"] = "第一次遇到一条路径，先插入 0。拿到可变引用以后再加 1。"
+                if re.search("副作用|一致|性能|分支|频次|桶|标准库", answer["purpose"]):
+                    answer["purpose"] = "这里只关心每个路径分别来了几次，没必要把每一条请求都存下来。"
             if facts.get("story") and not all(answer.get(k) for k in ("purpose", "method", "limits")):
                 raise ValueError("Expected Chinese prose")
             if facts.get("id") == qwen4.TOPIC:
@@ -174,6 +188,7 @@ def model_copy(facts, excerpt):
             # Only disclose fixed validator codes, never log any part of the provider response.
             reasons = {
                 "Expected Chinese prose": "中文段落",
+                "Incomplete translation": "具体改动和技术词",
                 "Expected plain text": "正文格式",
                 "Unverified parameter count": "参数量",
                 "Unverified number": "数字来源",
@@ -357,10 +372,13 @@ def render(day, kind, f, copy, mode):
     ]
     if copy["lead"]:
         body.extend(["", prose(copy["lead"]), "", "<!-- more -->"])
-    for n, ((heading, block), (_, paragraph)) in enumerate(
+    for n, ((heading, block), (article_heading, paragraph)) in enumerate(
         zip(layout(f), copy["sections"], strict=True), 1
     ):
         if not block and not paragraph:
+            continue
+        if f.get("story") == "release" and paragraph:
+            body.extend(["", f"## {n}. {prose(article_heading)}", "", prose(paragraph), "", block])
             continue
         body.extend(["", f"## {n}. {heading}"])
         if block:

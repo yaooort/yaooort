@@ -10,7 +10,7 @@ import qwen4
 import rustlib
 from experiment import ANARLOG, TAG
 
-REVISION = {"ai": 10, "rust": 9}
+REVISION = {"ai": 11, "rust": 10}
 
 
 def current_version(entry, kind):
@@ -154,7 +154,7 @@ def trial_sections(f):
         return text
 
     setup = [
-        f"[GitHub Actions 运行记录]({run})。运行器是 4 核 Ubuntu 24.04 ARM64，CLI 在断网容器里运行，上限 2 核。"
+        f"[GitHub Actions 运行记录]({run})。运行器是 4 核 Ubuntu 24.04 ARM64，示例在断网容器里运行，上限 2 核。"
     ]
     if "crate" in f:
         crate = f["crate"]

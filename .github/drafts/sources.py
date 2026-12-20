@@ -1,14 +1,15 @@
 """Daily public feeds. Keep counts and source links, never comments, tracking URLs or raw pages."""
 
 import json
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from functools import lru_cache
 from html import unescape
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
@@ -110,6 +111,9 @@ def direct_price(page, key):
             if (
                 obj["@type"] == "Product"
                 and re.search(LISTINGS[key][2], obj["name"], re.IGNORECASE)
+                and not re.search(
+                    r"二手|笔记本|租赁|定金|订金|5090\s*D|24GB|整机组装", obj["name"], re.IGNORECASE
+                )
                 and item["@type"] == "Offer"
                 and item["priceCurrency"] == "CNY"
                 and item["availability"].endswith("/InStock")
@@ -170,13 +174,20 @@ class Radar:
         self.report = {}
         self.data = {}
         self.offers = {}
+        self.limited = set()
+        self.failures = 0
 
     def get(self, key, url, parser=json.loads, encoding="utf-8"):
+        host = urlsplit(url).hostname
+        if host in self.limited:
+            return None
         status = "无有效记录"
         count = 0
         value = None
         try:
             req = Request(url, headers={"User-Agent": "OortBlog/1.0 (+https://github.com/yaooort/yaooort)"})
+            if url.startswith("https://api.github.com/repos/") and os.getenv("GH_TOKEN"):
+                req.add_unredirected_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
             with urlopen(req, timeout=12) as resp:
                 raw = resp.read(4_000_001)
             if len(raw) > 4_000_000:
@@ -187,8 +198,16 @@ class Radar:
                 status = "可用"
         except HTTPError as exc:
             status = f"HTTP {exc.code}"
+            if exc.code == 429 and host not in {"www.reddit.com"}:
+                self.limited.add(host)
         except (OSError, KeyError, TypeError, ValueError, AttributeError, ET.ParseError, IndexError) as exc:
             status = type(exc).__name__
+        if host == "www.localmaxxing.com" and (
+            status.startswith("HTTP 5") or status in ("TimeoutError", "URLError")
+        ):
+            self.failures += 1
+            if self.failures >= 4:
+                self.limited.add(host)
         self.report[key] = {"url": url, "status": status, "count": count}
         return value
 
@@ -214,14 +233,62 @@ class Radar:
         with ThreadPoolExecutor(5) as pool:
             list(pool.map(read, [*FEEDS, *LISTINGS]))
         # Anti-bot and login pages are never treated as offers.
-        self.get(
+        ids = self.get(
             "淘宝搜索",
             "https://s.taobao.com/search?" + urlencode({"q": "RTX 5090 32GB"}),
             lambda raw: re.findall(
                 r'<a[^>]+href="(?:https:)?//item\.taobao\.com/item\.htm\?id=(\d+)"', raw
             )[:10],
         )
+        for sku in (ids or [])[:3]:
+            if not re.fullmatch("[0-9]{8,18}", sku):
+                continue
+            page = "https://item.taobao.com/item.htm?id=" + sku
+            price = self.get("淘宝直链 " + sku, page, lambda raw: direct_price(raw, "5090"))
+            if price:
+                self.offers["5090"] = {
+                    "device": LISTINGS["5090"][0],
+                    "shop": "淘宝商品页",
+                    "cny": price,
+                    "listing": page,
+                    "sku": None,
+                    "checked": self.day,
+                }
+                break
+        for name in ("LocalLLaMA", "StrixHalo", "LocalLLM", "Linux.do"):
+            if not self.data.get(name):
+                self.data[name] = self.indexed(name)
         return self
+
+    def indexed(self, name):
+        domain, path = ("linux.do", "/t/topic/") if name == "Linux.do" else ("reddit.com", f"/r/{name}/")
+        query = urlencode(
+            {
+                "tags": "story",
+                "hitsPerPage": 50,
+                "restrictSearchableAttributes": "url",
+                "query": domain + path,
+            }
+        )
+
+        def parse(raw):
+            found = {}
+            for hit in json.loads(raw)["hits"]:
+                url = urlsplit(hit.get("url") or "")
+                stamp = date.fromisoformat(hit["created_at"][:10])
+                if (
+                    url.hostname in (domain, "www." + domain, "old." + domain)
+                    and url.path.lower().startswith(path.lower())
+                    and timedelta(0) <= date.fromisoformat(self.day) - stamp <= timedelta(days=30)
+                    and hit.get("title")
+                ):
+                    found[url.path] = hit["title"]
+            return list(found.values())
+
+        return (
+            self.get("HN 索引 · " + name, "https://hn.algolia.com/api/v1/search_by_date?" + query, parse)
+            or []
+        )
 
     def mentions(self, name):
         q = token(name)

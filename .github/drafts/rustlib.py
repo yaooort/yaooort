@@ -76,7 +76,9 @@ for item in items {
         "用 HashMap 统计接口出现的次数",
         """let mut hits = hashbrown::HashMap::new();
 for path in ["/posts", "/tags", "/posts"] {
-    *hits.entry(path).or_insert(0) += 1;
+    let count = hits.entry(path).or_insert(0);
+    println!("{}: {} -> {}", path, *count, *count + 1);
+    *count += 1;
 }
 println!("/posts={} /tags={}", hits["/posts"], hits["/tags"]);""",
         "/posts=2 /tags=1",
