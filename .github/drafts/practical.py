@@ -57,27 +57,32 @@ def mac_sections(f):
             "",
             f"这组是芯片及 GPU 核数对应的参考跑分，构建版本 `{rows[0]['build']}`。原表未逐台列出内存，不能当成在售整机的实测。",
         ]
-    perf.extend(
-        [
-            "",
-            "想拿自己的 Mac 对一下，可以照着原帖跑。下面只取 Q4_0 这一档，先装好 Git 和 CMake。",
-            fence(
-                "git clone https://github.com/ggml-org/llama.cpp.git\n"
-                "cd llama.cpp\n"
-                f"git checkout {rows[-1]['build']}\n"
-                "cmake -B build\ncmake --build build --target llama-bench -j\n"
-                "./build/bin/llama-bench -hf ggml-org/Llama-2-7B-GGUF:Q4_0 -p 512 -n 128 -ngl 99 --delay 30"
-            ),
-        ]
-        if rows[0]["kind"] == "新机"
-        else []
-    )
+    if rows[0]["kind"] == "新机":
+        perf.extend(
+            [
+                "",
+                "想拿自己的 Mac 对一下，可以照着原帖跑。下面只取 Q4_0 这一档，先装好 Git 和 CMake。",
+                "",
+                fence(
+                    "git clone https://github.com/ggml-org/llama.cpp.git\n"
+                    "cd llama.cpp\n"
+                    f"git checkout {rows[-1]['build']}\n"
+                    "cmake -B build\ncmake --build build --target llama-bench -j\n"
+                    "./build/bin/llama-bench -hf ggml-org/Llama-2-7B-GGUF:Q4_0 -p 512 -n 128 -ngl 99 --delay 30"
+                ),
+            ]
+        )
     low, high = rows[0], rows[-1]
     math = (
         "只算输出，每次生成 500 个 token。\n\n"
         f"- {high['chip']} 和 {low['chip']} 差价 {high['cny']:,} − {low['cny']:,} = {high['cny'] - low['cny']:,} 元。\n"
         + "\n".join(f"- {r['chip']} 大约要 {500 / r['tg']:.1f} 秒。" for r in rows)
     )
+    saved = 500 / low["tg"] - 500 / high["tg"]
+    if saved > 0:
+        math += (
+            f"\n\n按这个速度，{high['chip']} 每生成 500 个 token 能比 {low['chip']} 少等约 {saved:.1f} 秒。"
+        )
     return [
         ("先把配置和价格列一下", "\n".join(config)),
         ("同一个模型跑多快", "\n".join(perf)),
@@ -235,6 +240,8 @@ Rust 文章只描述本次 Linux ARM64 日志能证明的行为。区分程序�
 
 def brief(f):
     if "machines" in f:
+        if f["machines"][0]["kind"] == "官方翻新":
+            return "标题和摘要都必须明确苹果官方翻新机、两个芯片型号和 Llama 2 7B。只分析当前列出的两台机器，说明这是相同芯片和 GPU 核数的参考成绩。避免假定只有一台带屏幕。切勿把参考成绩写成在售整机实测。"
         return (
             "标题和摘要用 Mac 和 Llama 2 7B 原名，禁止翻译 7B、写参数量、臆造型号。lead 问一个关于本地跑模型贵多少快多少的具体问题。"
             "purpose 只提醒如果家里没有显示器，比较整机预算还要考虑什么。"

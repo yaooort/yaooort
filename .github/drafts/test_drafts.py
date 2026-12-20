@@ -129,6 +129,7 @@ class Trial(unittest.TestCase):
             "Llama 2 7B",
             "0.71 秒",
             "3.58 秒",
+            "11.2 秒",
             "draft: true",
         ):
             self.assertIn(value, text)
@@ -136,6 +137,7 @@ class Trial(unittest.TestCase):
         for k, v in (
             ("day", "2026-12-19"),
             ("shipping", ""),
+            ("shipping", "暂时缺货"),
             ("kind", "官方翻新"),
             ("model", "Other"),
             ("quant", "Q8_0"),
@@ -182,6 +184,10 @@ class Trial(unittest.TestCase):
         f = {"name": name, "url": "https://github.com/" + name, "id": "rust:123", "trial": receipt}
         text = write.render(market.DAY, "rust", f, write.base_copy(f), "校验")[1]
         self.assertIn("2:error disk full", text)
+        sample = {**write.base_copy(f), "title": "查日志", "summary": "检查日志文件"}
+        text = write.render(market.DAY, "rust", f, sample, "校验")[1]
+        self.assertIn("ripgrep CLI · 查日志", text)
+        self.assertIn("ripgrep 命令行实跑", text)
         self.assertIn("runs/123", text)
         for bad in (
             {"repo": "unrelated"},

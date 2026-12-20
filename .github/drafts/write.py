@@ -209,6 +209,15 @@ def render(day, kind, f, copy, mode):
     slug = kind + "-" + slug
     url = f"https://www.yaooort.com/post/{day.replace('-', '/')}/{slug}/"
     title, description = prose(copy["title"]), prose(copy["summary"])
+    if kind == "rust":
+        project = "Anarlog" if f["name"] == ANARLOG else f["name"].split("/")[-1]
+        tags = ["Rust", "命令行", project]
+        if project.lower() not in title.lower():
+            title = f"{project} CLI · {title}"
+        if project.lower() not in description.lower():
+            description = f"{project} 命令行实跑。{description}"
+    else:
+        tags = ["本地 AI", "Mac", "llama.cpp"] if "machines" in f else ["本地 AI", "硬件"]
     schema = {
         "@context": "https://schema.org",
         "@type": "BlogPosting",
@@ -228,7 +237,7 @@ def render(day, kind, f, copy, mode):
         "date": day,
         "slug": slug,
         "permalinkPattern": "/post/:year/:month/:day/:slug/",
-        "tags": ["本地 AI", "硬件"] if kind == "ai" else ["Rust", "开源项目"],
+        "tags": tags,
         "head": [
             ["link", {"rel": "canonical", "href": url}],
             ["meta", {"property": "og:type", "content": "article"}],

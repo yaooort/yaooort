@@ -97,7 +97,10 @@ def validate_rows(rows, day):
     for r in rows:
         if not (
             r["day"] == day
-            and r["shipping"]
+            and (
+                (r["kind"] == "新机" and day == DAY and re.fullmatch(r"\d+–\d+ 周", r["shipping"]))
+                or (r["kind"] == "官方翻新" and re.fullmatch(r"\d+ 小时内", r["shipping"]))
+            )
             and type(r["cny"]) is int
             and r["cny"] > 0
             and r["url"].startswith(SHOP)
