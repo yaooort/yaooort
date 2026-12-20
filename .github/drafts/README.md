@@ -8,7 +8,14 @@
 
 1. 打开 [Actions Variables](https://github.com/yaooort/yaooort/settings/variables/actions)，点击 **New repository variable**，分别创建 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`。地址示例为 `https://api.example.com/v1`，模型名使用供应商的实际 ID。
 2. 打开 [Actions Secrets](https://github.com/yaooort/yaooort/settings/secrets/actions)，点击 **New repository secret**，创建 `OPENAI_API_KEY`。只填写 Key 本身，不加 `Bearer`。不要将密钥放入 Variables、URL、代码、日志或文章。
-3. 写稿步骤使用 HTTPS、Bearer 认证和兼容 `POST /v1/chat/completions` 的接口。可用带路径前缀的网关。接口未配置、超时、输出不合格时生成中文基础稿。摘要会标明原因，不输出接口响应。配置后当天手动重跑会沿用已选主题，将当天的基础稿升级为模型稿，已完成的模型稿会跳过。每次最多两个生成请求。仅发送公开的候选资料。
+3. 写稿步骤使用 HTTPS、Bearer 认证和兼容 `POST /v1/chat/completions` 的接口。可用带路径前缀的网关。接口未配置、超时、输出不合格时生成中文基础稿。摘要会标明原因，不输出接口响应。配置后当天手动重跑会沿用已选主题，将当天的基础稿升级为模型稿，同一提示词版本的模型稿会跳过。提升 `practical.REVISION` 后可重写当天的稿件，失败则保留之前的模型稿。每次最多两个生成请求。仅发送公开的候选资料。
+
+## 实用笔记
+
+提示词和经核对的首日资料在 [practical.py](practical.py)。按“问题、环境、操作、结果”写短段落，模型只负责文字。脚本插入价格、跑分表、安装命令及使用示例，不执行采集到的命令，也不上传旧博文。
+
+- 硬件要求对应配置的带日期报价及两条以上单机单并发记录。后续按采集源标注美国首发价或历史报价，排除不同内存档的起步价。固定长度耗时只估算生成阶段。比较时核对模型、量化及上下文。
+- Rust 优先选 README 中有匹配安装和使用命令的项目，也支持仓库给出的源码启动方式。跳过缺少示例的项目和远程安装脚本。首日用版本文档补齐桌面端与命令行的区别。示例仍需人工检查后再执行。
 
 ## 审阅和恢复
 

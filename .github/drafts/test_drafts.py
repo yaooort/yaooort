@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import collect
+import practical
 import write
 
 
@@ -59,16 +60,24 @@ class Trial(unittest.TestCase):
             "OPENAI_API_KEY": "test-key",
             "OPENAI_MODEL": "test-model",
         }
+        facts = {
+            "id": "rust:123",
+            "name": "demo/app",
+            "url": "https://github.com/demo/app",
+            "commands": {"install": "cargo install app", "example": "app list"},
+        }
         answer = {
             "title": "测试标题",
             "lead": "导语",
             "summary": "摘要",
-            "sections": [["用法", "先测试"], ["限制", "验证结果"]],
+            "purpose": "先测试",
+            "method": "按标题查询",
+            "limits": "验证结果",
         }
         record = {"choices": [{"message": {"content": json.dumps(answer)}}]}
         with patch.dict(os.environ, env), patch.object(write, "build_opener") as opener:
             opener.return_value.open.return_value = io.BytesIO(json.dumps(record).encode())
-            self.assertEqual(write.model_copy({}, "")[0], answer)
+            self.assertEqual(write.model_copy(facts, "")[0]["method"], answer["method"])
             req = opener.return_value.open.call_args.args[0]
             self.assertEqual(req.full_url, "https://api.example.org/v1/chat/completions")
             self.assertTrue(req.get_header("User-agent").startswith("Oort-Drafts/"))
@@ -79,17 +88,19 @@ class Trial(unittest.TestCase):
             with patch.dict(os.environ, OPENAI_MODEL="Qwen4-test"):
                 record["choices"][0]["message"]["content"] = "<think></think>\n" + json.dumps(answer)
                 opener.return_value.open.return_value = io.BytesIO(json.dumps(record).encode())
-                self.assertEqual(write.model_copy({}, "")[0], answer)
+                self.assertEqual(write.model_copy(facts, "")[0]["method"], answer["method"])
                 payload = json.loads(opener.return_value.open.call_args.args[0].data)
                 self.assertFalse(payload["chat_template_kwargs"]["enable_thinking"])
             record["choices"][0]["finish_reason"] = "length"
             opener.return_value.open.return_value = io.BytesIO(json.dumps(record).encode())
-            self.assertEqual(write.model_copy({}, ""), (None, "模型输出被截断"))
+            self.assertEqual(write.model_copy(facts, ""), (None, "模型输出被截断"))
             opener.return_value.open.side_effect = TimeoutError()
-            self.assertIsNone(write.model_copy({}, "")[0])
+            self.assertIsNone(write.model_copy(facts, "")[0])
         for bad in ("伪造了 999 个星标", "<script>测试</script>", "请阅读 https://example.org"):
             with self.assertRaises(ValueError):
-                write.validate({**answer, "lead": bad}, {}, "")
+                write.validate(
+                    {**answer, "lead": bad, "sections": [["示例", "运行"], ["检查", "版本"]]}, {}, ""
+                )
 
     def test_flat_model_output_and_numeric_sources(self):
         env = {
@@ -105,7 +116,32 @@ class Trial(unittest.TestCase):
             "method": "统一内存为 128 GB",
             "limits": "需要复核",
         }
-        facts = {"id": "ai:example", "gb": 128, "sample": ["24"], "url": "https://example.org/24"}
+        url = "https://raw.githubusercontent.com/owner/project/main/24.json"
+        obs = {
+            "engine": "llama.cpp",
+            "version": "b123",
+            "model": "MyModel",
+            "precision": "Q4_K_M",
+            "context": 4096,
+            "speed": 12.34,
+            "measured": "2026-01-01",
+            "recipe": url,
+            "benchmark": url,
+            "model_url": url,
+        }
+        facts = {
+            "id": "ai:example",
+            "name": "Example",
+            "gb": 128,
+            "sample": ["24"],
+            "spec": url,
+            "vendor": "https://www.amd.com",
+            "shared": True,
+            "memory_type": "LPDDR5X",
+            "prices": [{"type": "首发价", "listing": "Example", "date": "2026-01-02", "usd": 1999}],
+            **obs,
+            "comparisons": [{**obs, "precision": "Q8_0", "speed": 9.87}],
+        }
         with patch.dict(os.environ, env), patch.object(write, "build_opener") as opener:
 
             def response():
@@ -114,7 +150,7 @@ class Trial(unittest.TestCase):
 
             opener.return_value.open.return_value = response()
             result, _ = write.model_copy(facts, "")
-            self.assertEqual(result["sections"][1], ["怎样读这条跑分", answer["method"]])
+            self.assertEqual(result["sections"][1], ["本地推理跑分", answer["method"]])
             answer["method"] = "有 24 GB 显存"
             opener.return_value.open.return_value = response()
             self.assertIsNone(write.model_copy(facts, "")[0])
@@ -135,6 +171,103 @@ class Trial(unittest.TestCase):
     def test_readme_keeps_features_after_shell_redirect(self):
         raw = b"Intro\n```sh\ncat <<EOF\nscript\nEOF\n```\nLocal SQLite export"
         self.assertEqual(collect.readme_text(raw), "Intro Local SQLite export")
+
+    def test_commands_are_sourced_not_generated(self):
+        raw = b"Intro\n```bash\n$ cargo install tool --locked\ntool list  # list files\n```"
+        self.assertEqual(
+            practical.commands(raw, "owner/tool"),
+            {"install": "cargo install tool --locked", "example": "tool list"},
+        )
+        for bad in (
+            b"tool run | bash",
+            b"tool run && other",
+            b"tool delete",
+            b"another list",
+            b"tool --help",
+        ):
+            self.assertIsNone(practical.commands(raw.replace(b"tool list", bad), "owner/tool"))
+        self.assertIsNone(practical.commands(raw, "owner/another"))
+
+    def test_reference_price_excludes_other_memory_tiers(self):
+        item = {
+            "scope": "representative_product_starting_price",
+            "amount": 299,
+            "region": "US",
+            "currency": "USD",
+            "as_of": "2026-12-01",
+        }
+        spec = {"name": "Test", "commercial": {"prices": [item]}}
+        self.assertEqual(practical.prices(spec), [])
+        item["scope"] = "manufacturer_launch_price"
+        self.assertEqual(practical.prices(spec)[0]["usd"], 299)
+
+    def test_approved_tables_and_commands_are_kept(self):
+        for kind, facts, expected in [
+            (
+                "ai",
+                {"name": "Ryzen AI Max+ 395", "id": practical.RYZEN},
+                ["12,999", "14,899", "65.85", "55.52", "47.16", "38.6 秒", "7.6 秒"],
+            ),
+            (
+                "rust",
+                {
+                    "name": "fastrepl/anarlog",
+                    "id": practical.ANARLOG,
+                    "url": "https://github.com/fastrepl/anarlog",
+                },
+                [
+                    "brew install --cask anarlog",
+                    "anarlog meetings list",
+                    "anarlog meetings export",
+                    "--kind summary",
+                ],
+            ),
+        ]:
+            path, text = write.render("2026-12-20", kind, facts, write.base_copy(facts), "资料")
+            self.assertTrue(path.startswith("2026-12-20/"))
+            for part in ["draft: true", "application/ld+json", *expected]:
+                self.assertIn(part, text)
+
+    def test_rewrite_once_and_preserve_prior_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "week"
+            folder.mkdir()
+            day = "2026-12-20"
+            facts = {
+                "id": practical.ANARLOG,
+                "name": "fastrepl/anarlog",
+                "url": "https://github.com/fastrepl/anarlog",
+            }
+            current = {"subjects": {"rust": facts}, "issues": []}
+            (root / "input.json").write_text(json.dumps([current, ""]))
+            old = folder / day / "rust-fastrepl-anarlog.md"
+            old.parent.mkdir()
+            old.write_text("draft: true\n旧文")
+            state = folder / "index.json"
+            state.write_text(
+                json.dumps(
+                    {
+                        day: {
+                            **current,
+                            "files": {"rust": str(old.relative_to(folder))},
+                            "modes": {"rust": "model"},
+                        }
+                    }
+                )
+            )
+            with patch.object(write, "model_copy", return_value=(None, "超时")):
+                write.write(folder, day)
+            self.assertIn("旧文", old.read_text())
+            with patch.object(
+                write, "model_copy", return_value=(write.base_copy(facts), "模型中文稿")
+            ) as gen:
+                write.write(folder, day)
+                write.write(folder, day)
+                gen.assert_called_once()
+            self.assertIn("anarlog meetings export", old.read_text())
+            self.assertEqual(len(list(old.parent.glob("*.md"))), 1)
+            self.assertTrue(practical.current_version(json.loads(state.read_text())[day], "rust"))
 
     def test_rank_by_fresh_stars_and_skip_repo_id(self):
         html = b'<article><h2><a href="/owner/new"></a></h2>1,030 stars today</article>'

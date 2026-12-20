@@ -14,6 +14,8 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+from practical import ANARLOG, RYZEN, commands, current_version, prices
+
 REPO = "yaooort/yaooort"
 API = "https://api.github.com"
 REGISTRY = "https://raw.githubusercontent.com/sybil-solutions/local-ai-registry/main/data/registry"
@@ -91,7 +93,7 @@ def clean(value, size=150):
 
 
 def readme_text(raw):
-    # Remove commands before HTML stripping: shell redirects such as <<EOF otherwise swallow prose.
+    # Only commands() sees raw code. Keep shell redirects out of the plain-text excerpt.
     text = re.sub(r"(?ms)^\s*(?:```|~~~).*?^\s*(?:```|~~~)\s*$", " ", raw.decode("utf-8", "replace"))
     text = re.sub(r"!?\[([^\]]*)\]\([^)]+\)", r"\1", text)
     return clean(text, 5500)
@@ -173,6 +175,11 @@ def rust(day, history, used, articles):
         readme = optional(url + "/readme", binary=True, accept="application/vnd.github.raw+json")
         if not readme:
             continue
+        if story["id"] != ANARLOG:
+            examples = commands(readme, story["name"])
+            if not examples:
+                continue
+            story["commands"] = examples
         release = optional(url + "/releases/latest")
         if release and re.fullmatch(r"[\w.+-]{1,50}", release.get("tag_name", ""), re.ASCII):
             story["release"] = release["tag_name"]
@@ -241,7 +248,7 @@ def positive(value):
 
 
 def benchmark(key, records):
-    """Join one observed row to its recipe. Do not mix peak speeds from different runs."""
+    """Keep each observation with its own model, context and engine, never a mix of peaks."""
     options = [
         i
         for i in records
@@ -255,7 +262,9 @@ def benchmark(key, records):
             len(record),
         )
 
-    for sid in sorted(options, key=preference)[:5]:
+    results = []
+    seen = set()
+    for sid in sorted(options, key=preference)[:8]:
         url = f"{REGISTRY}/speed-sweep/{sid}.json"
         sweep = optional(url)
         if not sweep or not re.fullmatch("[a-z0-9.-]+", sweep["recipe_id"]):
@@ -266,7 +275,7 @@ def benchmark(key, records):
             if r["status"] == "observed"
             and positive(r.get("decode_tok_s"))
             and positive(r.get("context_tokens"))
-            and r.get("concurrency") in (None, 1)
+            and r.get("concurrency") == 1
         ]
         if not rows:
             continue
@@ -282,18 +291,31 @@ def benchmark(key, records):
         if not model or not model.get("weights", {}).get("precision"):
             continue
         row = min(rows, key=lambda r: abs(r["context_tokens"] - 4096))
-        return {
-            "engine": clean(recipe["engine"]["name"]),
-            "model": clean(model.get("served_name") or model["model_id"]),
-            "precision": clean(model["weights"]["precision"]),
-            "context": row["context_tokens"],
-            "speed": round(row["decode_tok_s"], 2),
-            "concurrency": row.get("concurrency"),
-            "measured": (sweep.get("measured_at") or "")[:10],
-            "benchmark": url,
-            "recipe": recipe_url,
-            "model_url": model_url,
-        }
+        label = clean(model.get("served_name") or model["model_id"])
+        precision = clean(model["weights"]["precision"])
+        pair = (label, precision, recipe["engine"]["name"], row["context_tokens"])
+        if pair in seen or row["decode_tok_s"] < 0.01:
+            continue
+        seen.add(pair)
+        results.append(
+            {
+                "engine": clean(recipe["engine"]["name"]),
+                "version": clean(recipe["engine"].get("version")),
+                "model": label,
+                "precision": precision,
+                "context": row["context_tokens"],
+                "speed": round(row["decode_tok_s"], 2),
+                "concurrency": row.get("concurrency"),
+                "measured": (sweep.get("measured_at") or "")[:10],
+                "benchmark": url,
+                "recipe": recipe_url,
+                "model_url": model_url,
+            }
+        )
+        if len(results) == 3:
+            break
+    if len(results) >= 2:
+        return {**results[0], "comparisons": results[1:]}
     return None
 
 
@@ -340,6 +362,9 @@ def hardware(used, articles, now):
         )
         if not vendor:
             continue
+        offers = prices(spec)
+        if not offers and "ai:" + key != RYZEN:
+            continue
         perf = benchmark(key, index)
         if perf:
             return {
@@ -348,6 +373,8 @@ def hardware(used, articles, now):
                 "query": query,
                 "gb": gb,
                 "shared": "unified" in spec["memory"]["vram_type"].lower(),
+                "memory_type": clean(spec["memory"]["vram_type"]),
+                "prices": offers,
                 "spec": url,
                 "vendor": vendor,
                 **valid[key],
@@ -372,7 +399,7 @@ def collect(folder, day):
     for kind in ["rust", "ai"]:
         try:
             if kind in subjects:
-                if kind == "rust" and today.get("modes", {}).get("rust") != "model":
+                if kind == "rust" and not current_version(today, kind):
                     raw = optional(
                         API + "/repos/" + subjects[kind]["name"] + "/readme",
                         binary=True,
