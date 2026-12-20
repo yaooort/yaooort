@@ -1,20 +1,16 @@
 ---
 layout: Post
-title: Flutter 调用 go
-subtitle: Flutter 使用 Dart FFI 和 Golang 进行调用
+title: Flutter 如何通过 Dart FFI 调用 Go
+subtitle: 将 Go 函数编译为动态库，在 Dart 中声明接口，让 Flutter 应用接收来自 Go 的回调。
 author: Oort
 date: 2025-01-12
-useHeaderImage: true
-headerImage: /img/in-post/2025-01-12/header.jpg
-headerMask: rgb(74, 121, 105, .5)
+headerImage: /img/covers/flutter-go.webp
 permalinkPattern: /post/:year/:month/:day/:slug/
 tags:
   - Flutter
 ---
 
 <!-- more -->
-
-# Flutter 如何使用 Dart FFI 和 Golang 进行调用
 
 本项目提供了一个完整的基础框架，演示如何使用 Flutter 的 Dart FFI（Foreign Function Interface）直接调用 Golang 代码，并支持所有 Flutter 平台（Android、iOS、Windows、macOS、Linux 和 Web）。通过此框架，开发者可以省去传统的通过平台代码（如 Java/Kotlin、Swift/Objective-C）桥接的繁琐步骤，直接实现 Dart 与 Golang 的交互。
 

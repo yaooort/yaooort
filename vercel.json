@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    { "source": "/page/1/", "destination": "/", "permanent": true },
+    {
+      "source": "/post/2025/06/20/prometheus\\+grafana%E9%83%A8%E7%BD%B2/",
+      "destination": "/post/2025/06/20/prometheus%2Bgrafana%E9%83%A8%E7%BD%B2/",
+      "permanent": true
+    }
+  ],
+  "headers": [
+    {
+      "source": "/assets/:asset*",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/img/:file*",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }]
+    }
+  ]
+}
