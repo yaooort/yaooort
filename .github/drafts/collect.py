@@ -90,6 +90,13 @@ def clean(value, size=150):
     return re.sub(r"\s+", " ", html.unescape(re.sub("<[^>]*>", " ", value or ""))).strip()[:size]
 
 
+def readme_text(raw):
+    # Remove commands before HTML stripping: shell redirects such as <<EOF otherwise swallow prose.
+    text = re.sub(r"(?ms)^\s*(?:```|~~~).*?^\s*(?:```|~~~)\s*$", " ", raw.decode("utf-8", "replace"))
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]+\)", r"\1", text)
+    return clean(text, 5500)
+
+
 def trending(source):
     result = {}
     for block in re.findall(r"<article\b.*?</article>", source, re.DOTALL):
@@ -169,7 +176,7 @@ def rust(day, history, used, articles):
         release = optional(url + "/releases/latest")
         if release and re.fullmatch(r"[\w.+-]{1,50}", release.get("tag_name", ""), re.ASCII):
             story["release"] = release["tag_name"]
-        return story, snapshots, clean(readme.decode("utf-8", "replace"), 5500)
+        return story, snapshots, readme_text(readme)
     return None, snapshots, ""
 
 
@@ -371,7 +378,7 @@ def collect(folder, day):
                         binary=True,
                         accept="application/vnd.github.raw+json",
                     )
-                    excerpt = clean((raw or b"").decode("utf-8", "replace"), 5500)
+                    excerpt = readme_text(raw or b"")
                 continue
             if kind == "rust":
                 story, result["stars"], excerpt = rust(day, history, used, articles)

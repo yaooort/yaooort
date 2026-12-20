@@ -91,6 +91,38 @@ class Trial(unittest.TestCase):
             with self.assertRaises(ValueError):
                 write.validate({**answer, "lead": bad}, {}, "")
 
+    def test_flat_model_output_and_numeric_sources(self):
+        env = {
+            "OPENAI_BASE_URL": "https://example.org/v1",
+            "OPENAI_MODEL": "Qwen4-test",
+            "OPENAI_API_KEY": "test-key",
+        }
+        answer = {
+            "title": "硬件选型",
+            "summary": "应用场景",
+            "lead": "选择合适的容量",
+            "purpose": "文档整理",
+            "method": "统一内存为 128 GB",
+            "limits": "需要复核",
+        }
+        facts = {"id": "ai:example", "gb": 128, "sample": ["24"], "url": "https://example.org/24"}
+        with patch.dict(os.environ, env), patch.object(write, "build_opener") as opener:
+
+            def response():
+                record = {"choices": [{"message": {"content": json.dumps(answer)}}]}
+                return io.BytesIO(json.dumps(record).encode())
+
+            opener.return_value.open.return_value = response()
+            result, _ = write.model_copy(facts, "")
+            self.assertEqual(result["sections"][1], ["怎样读这条跑分", answer["method"]])
+            answer["method"] = "有 24 GB 显存"
+            opener.return_value.open.return_value = response()
+            self.assertIsNone(write.model_copy(facts, "")[0])
+
+    def test_readme_keeps_features_after_shell_redirect(self):
+        raw = b"Intro\n```sh\ncat <<EOF\nscript\nEOF\n```\nLocal SQLite export"
+        self.assertEqual(collect.readme_text(raw), "Intro Local SQLite export")
+
     def test_rank_by_fresh_stars_and_skip_repo_id(self):
         html = b'<article><h2><a href="/owner/new"></a></h2>1,030 stars today</article>'
         item = {
