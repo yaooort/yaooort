@@ -11,6 +11,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+import rustlib
+
 ANARLOG = "fastrepl/anarlog"
 TAG = "desktop_v2.0.20"
 SOURCE = "cc93df09f32c6d8ab1542e78c6d41283e4a92f7e"
@@ -272,7 +274,12 @@ if __name__ == "__main__":
         alternatives = item.pop("alternatives", [])
         for candidate, summary in [(item, excerpt), *alternatives]:
             try:
-                candidate["trial"] = probe(candidate["name"])
+                if "crate" in candidate:
+                    if platform.machine() != "aarch64" or os.getenv("GITHUB_ACTIONS") != "true":
+                        raise RuntimeError("Requires ARM64 GitHub Actions")
+                    candidate["trial"] = rustlib.probe(candidate, platform.machine())
+                else:
+                    candidate["trial"] = probe(candidate["name"])
                 data["subjects"]["rust"] = candidate
                 excerpt = summary
                 break
@@ -280,5 +287,5 @@ if __name__ == "__main__":
                 print("CLI example failed", candidate["name"], type(exc).__name__)
         else:
             del data["subjects"]["rust"]
-            data["issues"].append("候选 Rust CLI 都未通过输出检查，保留其他草稿")
+            data["issues"].append("候选 Rust 项目 都未通过输出检查，保留其他草稿")
     target.write_text(json.dumps([data, excerpt], ensure_ascii=False))

@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 
 import ai
 import qwen4
+import rustlib
 from experiment import ANARLOG, PACKAGES
 from sources import Radar
 
@@ -211,6 +212,14 @@ def rust(day, history, used, articles, radar=None):
         options.append((story, readme_text(readme)[:700]))
         if len(options) >= 4:
             break
+    if radar:
+        libs, stats = rustlib.candidates(radar, day, history, used, articles, optional, daily)
+        snapshots.update(stats)
+        # Alternate formats with either pool able to fill in for the other.
+        if day.day % 2 == 1 and libs:
+            options = libs[:2] + options[:2] + libs[2:]
+        else:
+            options = options[:3] + libs
     if not options:
         return None, snapshots, ""
     first, excerpt = options[0]

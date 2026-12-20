@@ -11,6 +11,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import ai
 import qwen4
+import rustlib
 from collect import FIRST
 from practical import ANARLOG, REVISION, STYLE, brief, current_version, layout
 
@@ -127,6 +128,17 @@ def model_copy(facts, excerpt):
                     "在 Debian ARM64 安装 just，用一个 justfile 保存两条日志处理命令。列出任务、查看实际命令，区分标准输出和命令回显。"
                 )
                 answer["lead"] = "经常敲的几条命令，隔一段时间就忘了参数，能不能在项目里给它们起个短名字？"
+                answer["limits"] = (
+                    "错误前面的 2 是 grep 标出来的 app.log 行号，打开日志第二行就能找到这条记录。"
+                )
+                if re.search("hundreds|thousands|Makefile", answer["purpose"], re.IGNORECASE):
+                    answer["purpose"] = "把 justfile 跟项目放在一起，换台机器也能查到常用命令。"
+            if facts.get("crate"):
+                task = rustlib.program(facts["crate"], facts.get("method"))[0]
+                answer["title"] = f"Rust 用 {facts['crate']} {task}"
+                answer["summary"] = (
+                    f"{task}。用 {facts['crate']} 写个小程序，附 Cargo 依赖版本、完整代码和 Linux ARM64 下的运行输出。"
+                )
             if facts.get("story") and not all(answer.get(k) for k in ("purpose", "method", "limits")):
                 raise ValueError("Expected Chinese prose")
             if facts.get("id") == qwen4.TOPIC:
@@ -134,6 +146,19 @@ def model_copy(facts, excerpt):
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
             if len(answer["lead"]) < 10 or not re.search(r"[。！？][”’]?$", answer["lead"]):
                 raise ValueError("Expected Chinese prose")
+            if facts.get("story") == "compare":
+                # Drop unverifiable supplemental prose without weakening the number checks on retained text.
+                for section in answer["sections"]:
+                    try:
+                        validate(
+                            {**answer, "sections": [section, ["对照", ""]]},
+                            {"name": facts["name"]},
+                            material + " " + str(ai.metadata(facts)[:2]),
+                        )
+                    except ValueError:
+                        section[1] = ""
+                if not any(row[1] for row in answer["sections"]):
+                    raise ValueError("Expected Chinese prose")
             validate(
                 answer,
                 {"name": facts["name"]},
@@ -248,9 +273,12 @@ def render(day, kind, f, copy, mode):
     if kind == "rust":
         project = "Anarlog" if f["name"] == ANARLOG else f["name"].split("/")[-1]
         tags = ["Rust", "命令行", project]
+        if f.get("crate"):
+            project = f["crate"]
+            tags = ["Rust", "Cargo", project]
         if project.lower() not in title.lower():
             title = f"{project} CLI · {title}"
-        if project.lower() not in description.lower():
+        if project.lower() not in description.lower() and not f.get("crate"):
             description = f"{project} 命令行实跑。{description}"
     else:
         tags = ["本地 AI", "Mac", "llama.cpp"] if "machines" in f else ["本地 AI", "硬件"]
@@ -280,7 +308,7 @@ def render(day, kind, f, copy, mode):
         "datePublished": day,
         "dateModified": day,
         "keywords": tags,
-        "author": {"@type": "Person", "name": "Oort"},
+        "author": {"@type": "Person", "name": "Oort", "url": "https://www.yaooort.com/"},
     }
     metadata = {
         "layout": "Post",

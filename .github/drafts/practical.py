@@ -7,9 +7,10 @@ from urllib.parse import urlsplit
 import ai
 import market
 import qwen4
+import rustlib
 from experiment import ANARLOG, TAG
 
-REVISION = {"ai": 9, "rust": 8}
+REVISION = {"ai": 10, "rust": 9}
 
 
 def current_version(entry, kind):
@@ -155,6 +156,30 @@ def trial_sections(f):
     setup = [
         f"[GitHub Actions 运行记录]({run})。运行器是 4 核 Ubuntu 24.04 ARM64，CLI 在断网容器里运行，上限 2 核。"
     ]
+    if "crate" in f:
+        crate = f["crate"]
+        task, program, expected = rustlib.program(crate, f.get("method"))
+        if (
+            trial["source"] != program
+            or expected not in rows[0]["stdout"]
+            or rows[0]["cmd"] != "cargo run --offline --quiet"
+        ):
+            raise ValueError("Unexpected library test")
+        version = trial["version"]
+        return [
+            (
+                "新建项目并固定版本",
+                "\n\n".join(
+                    [
+                        *setup,
+                        f"实跑用的是 Debian 13 的 [{crate} {version}](https://docs.rs/{crate}/{version}/) 源包，编译器为 `{trial['rustc']}`。本地装好 Rust 和 Cargo 后，可以用 crates.io 的同版本复现，先拉取依赖。",
+                        fence(trial["install"]),
+                    ]
+                ),
+            ),
+            (task, "把 `src/main.rs` 改成下面这样。\n\n" + fence(program, "rust")),
+            ("断网运行和输出", example(0) + "\n\n这次运行的退出码是 0。"),
+        ]
     if name == "casey/just":
         if (
             len(rows) != 5
@@ -305,8 +330,13 @@ def brief(f):
         )
     if "records" in f:
         return "从选择配置的角度写，解释价差和等待时间，给出只针对表内测试的具体判断。"
+    if "crate" in f:
+        return (
+            "这是 Rust 库的短程序。标题和摘要由编辑按程序名生成。导语用一句具体的开发问题。"
+            "purpose 说日常开发什么时候用。method 解释代码中一个动作，limits 结合输入说明输出为什么会这样。不要提工具链以外的环境，不要提命令行工具，不要推测速度。"
+        )
     if f["name"] == "casey/just":
-        return "只写 just 命令运行器，不提 Makefile 和其他工具。purpose 解释任务名比翻 shell 历史方便在哪。method 说明当前目录直接执行会自动读取 justfile。limits 解释错误行前面的数字代表什么。只使用实跑信息。"
+        return "只写 just 命令运行器，不提 Makefile 和其他工具。purpose 解释任务名比翻 shell 历史方便在哪。method 说明当前目录直接执行会自动读取 justfile。limits 解释错误行前面的数字代表什么。只使用实跑信息。错误行的数字由 grep 加上，表示它在 app.log 里的行号。"
     if f["name"] == ANARLOG:
         return (
             "标题写 Anarlog、会议记录、Markdown。lead 用第一人称提问，记不清会上定的是周五还是下周一上线，怎么查原话？不要提前给答案。"
