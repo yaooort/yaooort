@@ -71,6 +71,11 @@ class Trial(unittest.TestCase):
             self.assertEqual(write.model_copy({}, "")[0], answer)
             req = opener.return_value.open.call_args.args[0]
             self.assertEqual(req.full_url, "https://api.example.org/v1/chat/completions")
+            self.assertTrue(req.get_header("User-agent").startswith("Oort-Drafts/"))
+            self.assertEqual(req.get_header("Accept"), "application/json")
+            record["choices"][0]["finish_reason"] = "length"
+            opener.return_value.open.return_value = io.BytesIO(json.dumps(record).encode())
+            self.assertEqual(write.model_copy({}, ""), (None, "模型输出被截断"))
             opener.return_value.open.side_effect = TimeoutError()
             self.assertIsNone(write.model_copy({}, "")[0])
         for bad in ("伪造了 999 个星标", "<script>测试</script>", "请阅读 https://example.org"):

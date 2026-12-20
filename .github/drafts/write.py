@@ -69,19 +69,35 @@ def model_copy(facts, excerpt):
         req = Request(
             url,
             data=json.dumps(data).encode(),
-            headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+            headers={
+                "Authorization": "Bearer " + key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "Oort-Drafts/1.0 (+https://github.com/yaooort/yaooort)",
+            },
         )
         with build_opener(NoRedirect).open(req, timeout=80) as response:
             obj = json.loads(response.read(500_000))
-        text = obj["choices"][0]["message"]["content"].strip()
+        choice = obj["choices"][0]
+        if choice.get("finish_reason") == "length":
+            return None, "模型输出被截断"
+        text = (choice["message"]["content"] or "").strip()
+        text = re.sub(r"^<think>.*?</think>\s*", "", text, count=1, flags=re.DOTALL)
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
         if key in text or "Bearer " in text:
             raise ValueError("Unexpected answer")
         answer = json.loads(text)
-        validate(answer, facts, excerpt)
+        try:
+            validate(answer, facts, excerpt)
+        except (KeyError, ValueError, TypeError):
+            return None, "模型稿未通过内容校验"
         return answer, "模型中文稿"
     except HTTPError as exc:
         return None, f"接口 HTTP {exc.code}"
+    except json.JSONDecodeError:
+        return None, "接口或模型未返回有效 JSON"
+    except TimeoutError:
+        return None, "模型请求超时"
     except (OSError, ValueError, KeyError, IndexError, AttributeError, TypeError):
         # A provider's raw error body may contain credentials or request data.
         return None, "接口不可用或稿件未通过校验"
