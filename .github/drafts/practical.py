@@ -167,6 +167,8 @@ def anarlog_sections():
                     f"第一次打开先按提示完成初始化。到 [Settings → Integrations → Advanced → CLI & MCP]({docs}/installation)，点 `Install`。Mac App Store 版没有这个安装选项。",
                     shell('export PATH="$HOME/.local/bin:$PATH"\nanarlog --version\nanarlog --json doctor'),
                     "这行 `export` 只对当前终端生效。如果新开窗口又提示 `command not found`，先试一下 `~/.local/bin/anarlog --version`。",
+                    "如果 `doctor` 返回 `ready: false`，先确认桌面端已经创建了 `app.db`。只有改过数据库位置才需要下面这一步。把路径换成实际文件，后面的命令都在同一个终端里执行。",
+                    shell('export ANARLOG_DB_PATH="/path/to/app.db"\nanarlog --json doctor'),
                 ]
             ),
         ),
@@ -177,6 +179,8 @@ def anarlog_sections():
                     f"没有现成的会议就用[自带的示例]({docs}/quickstart)。打开 `Welcome to Anarlog`，点 `Join & record`，播完停止录音，等 `Transcript` 里有文字。",
                     shell("anarlog meetings list --limit 5"),
                     f"[列表]({tag}/apps/cli/src/commands/meetings.rs)第一列是 `DATE`，最后一列是 `ID`。复制刚才那场会议的 ID。",
+                    "如果每周都叫“项目周会”，可以先按标题筛选，再对照开会时间。",
+                    shell('anarlog meetings list --query "项目周会" --limit 5'),
                 ]
             ),
         ),
@@ -194,6 +198,8 @@ open -t "$out/meeting.md" """.rstrip()
                     ),
                     f"只想看摘要也可以[单独取出来]({tag}/skills/anarlog/references/cli.md)。前提是这条会议已经生成了摘要。",
                     shell('anarlog meetings note "$MEETING_ID" --kind summary'),
+                    "想找原话，可以在刚才的文件里搜“上线”，把匹配行的前后两行也打印出来。",
+                    shell('grep -n -C 2 "上线" "$out/meeting.md"'),
                 ]
             ),
         ),
@@ -219,9 +225,8 @@ def brief(facts):
             "lead 以想找周会上改上线日期时说的原话开头。项目用 Rust 和 GPUI 写，命令行默认读本地 SQLite 里的笔记。"
             "只说默认读取位置，转写也可选云服务。摘要写清从安装到导出的步骤。"
             "以下三段每段只补一句话，不要再叙述表格、代码、安装过程或导出路径。"
-            "purpose 只解释 doctor 返回 ready 为 false 时，先打开桌面端让它创建 app.db，自定义过数据目录就核对路径。"
-            "method 只举个同名周会按日期选对记录的小例子，不要写命令或列的位置。"
-            "limits 以开头的实例收尾，找改期原话要在完整逐字稿里搜关键词，单看摘要可能漏掉改口前后的话。"
+            "purpose 解释终端能看到版本号意味着什么，method 解释会议 ID 和会议标题的区别。"
+            "limits 以开头的实例收尾，写一句便于对照的虚构改期示例，明确是举例。"
         )
     if facts.get("id", "").startswith("ai:"):
         return (

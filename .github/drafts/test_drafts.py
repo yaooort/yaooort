@@ -203,6 +203,28 @@ class Trial(unittest.TestCase):
             with self.assertRaises(ValueError):
                 write.validate({**draft, "lead": text}, {}, "18.40 GB")
 
+    def test_keep_documented_example_if_model_omits_comment(self):
+        env = {"OPENAI_BASE_URL": "https://example.org", "OPENAI_MODEL": "test", "OPENAI_API_KEY": "dummy"}
+        story = {
+            "id": practical.ANARLOG,
+            "name": "fastrepl/anarlog",
+            "url": "https://github.com/fastrepl/anarlog",
+        }
+        answer = {
+            "title": "安装 Anarlog",
+            "lead": "怎么查周会记录？",
+            "summary": "使用本地工具导出会议记录",
+        }
+        record = {"choices": [{"message": {"content": json.dumps(answer)}}]}
+        with patch.dict(os.environ, env), patch.object(write, "build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(json.dumps(record).encode())
+            copy, mode = write.model_copy(story, "")
+        self.assertEqual(mode, "模型中文稿")
+        _, doc = write.render("2026-12-20", "rust", story, copy, mode)
+        self.assertIn(answer["lead"], doc)
+        self.assertIn("ANARLOG_DB_PATH", doc)
+        self.assertIn("grep -n -C 2", doc)
+
     def test_reference_price_excludes_other_memory_tiers(self):
         item = {
             "scope": "representative_product_starting_price",

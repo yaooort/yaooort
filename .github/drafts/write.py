@@ -144,10 +144,21 @@ def model_copy(facts, excerpt):
         try:
             if isinstance(answer, dict) and not answer.get("summary") and answer.get("lead"):
                 answer["summary"] = answer["lead"]
+            if isinstance(answer, dict) and facts.get("id") == ANARLOG:
+                # These steps already have verified instructions and commands. A missing
+                # optional comment must not discard a valid new opening and search summary.
+                answer.setdefault(
+                    "purpose", "能查到版本号，说明终端已经找到了 CLI。能否读到会议记录还得看数据库。"
+                )
+                answer.setdefault("method", "导出时用会议 ID，同名的会议也能分开。")
+                answer.setdefault(
+                    "limits",
+                    "比如会上先说“周五上线”，后面又改成“下周一上线”。把两处放一起看，改时间那句话就找到了。",
+                )
             for k in ("title", "summary", "lead", "purpose", "method", "limits"):
                 if not isinstance(answer[k], str):
                     raise TypeError("Expected text")
-                answer[k] = answer[k].replace("`", "").strip()
+                answer[k] = answer[k].replace("`", "").replace("；", "。").strip()
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
             validate(answer, {"name": facts["name"]}, material + "\n" + brief(facts) + "\n" + excerpt)
         except (KeyError, ValueError, TypeError) as exc:
