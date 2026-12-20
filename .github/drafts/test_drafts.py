@@ -71,7 +71,7 @@ class Trial(unittest.TestCase):
         }
         answer = {
             "title": "测试标题",
-            "lead": "导语",
+            "lead": "导语。",
             "summary": "摘要",
             "purpose": "先测试",
             "method": "按标题查询",
@@ -114,7 +114,7 @@ class Trial(unittest.TestCase):
         answer = {
             "title": "硬件选型",
             "summary": "应用场景",
-            "lead": "选择合适的容量",
+            "lead": "选择合适的容量。",
             "purpose": "文档整理",
             "method": "统一内存为 128 GB",
             "limits": "需要复核",
@@ -174,6 +174,16 @@ class Trial(unittest.TestCase):
     def test_readme_keeps_features_after_shell_redirect(self):
         raw = b"Intro\n```sh\ncat <<EOF\nscript\nEOF\n```\nLocal SQLite export"
         self.assertEqual(collect.readme_text(raw), "Intro Local SQLite export")
+
+    def test_review_an_incomplete_lead_without_touching_commands(self):
+        original = (
+            "> 待审草稿 · 模型中文稿\n\n想找周会上说\n\n<!-- more -->\n\n```bash\nanarlog --version\n```"
+        )
+        facts = {"id": practical.ANARLOG}
+        result = write.review_article(original, facts)
+        self.assertIn("本地 SQLite", result)
+        self.assertIn("anarlog --version", result)
+        self.assertEqual(result, write.review_article(result, facts))
 
     def test_commands_are_sourced_not_generated(self):
         raw = b"Intro\n```bash\n$ cargo install tool --locked\ntool list  # list files\n```"

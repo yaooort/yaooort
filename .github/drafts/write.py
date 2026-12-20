@@ -58,9 +58,34 @@ def review_lead(article, facts):
         lead = re.sub(
             r"(?<=[。！？])\s*(?:这种|这就|这也|因此|但是|不过|所以|如果|因为|同时)\s*$", "", lead
         )
+        if facts.get("id") == ANARLOG and not re.search(r"[。！？][”’]?$", lead):
+            lead = (
+                "周五上线，还是下周一上线？会上改了一次时间，想翻一下当时说的原话。"
+                "\n\nAnarlog 是用 Rust 和 GPUI 写的会议笔记工具。它的命令行默认读取本地 SQLite 数据库。"
+                "把记录导成 Markdown，直接用 `grep` 查就可以了。"
+            )
         return match["header"] + lead
 
     return re.sub(r"(?m)^(?P<header>> 待审草稿[^\n]*\n\n)(?P<lead>[^\n]+)", fix, article, count=1)
+
+
+def review_article(article, facts):
+    """Apply the same copy edits on first generation and on archived model drafts."""
+    article = review_lead(article, facts)
+    if facts.get("id") == RYZEN:
+        article = article.replace("；", "。")
+    if facts.get("id") == ANARLOG:
+        # Running --version is not a check of all dependencies. Show a real grep example
+        # on dummy lines instead of suggesting a meeting ID freezes a mutable transcript.
+        article = re.sub(r"(?m)^终端打印出版本号，.*依赖没有缺失。\n\n", "", article)
+        article = re.sub(
+            r"(?m)^比如某周会.*这只是举例.*$",
+            "拿几行模拟的会议记录试一下，`grep` 的结果如下。\n\n"
+            "```text\n1-测试会议\n2:周五上线\n3-还有问题需要处理\n4:改成下周一上线\n```\n\n"
+            "第 2 行和第 4 行都匹配到了。只看第一处，就把上线时间记错了。",
+            article,
+        )
+    return article
 
 
 def model_copy(facts, excerpt):
@@ -160,6 +185,12 @@ def model_copy(facts, excerpt):
                     raise TypeError("Expected text")
                 answer[k] = answer[k].replace("`", "").replace("；", "。").strip()
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
+            if (
+                facts.get("id") != ANARLOG
+                and len(answer["lead"]) < 12
+                and not re.search(r"[。！？]$", answer["lead"])
+            ):
+                raise ValueError("Expected Chinese prose")
             validate(answer, {"name": facts["name"]}, material + "\n" + brief(facts) + "\n" + excerpt)
         except (KeyError, ValueError, TypeError) as exc:
             # Only disclose fixed validator codes, never log any part of the provider response.
@@ -378,7 +409,14 @@ def write(folder, day):
     ]
     for kind, facts in current["subjects"].items():
         if current_version(current, kind):
-            summary.append(f"- {facts['name']} 已有本版模型稿，跳过重写。")
+            saved = folder / current["files"][kind]
+            original = saved.read_text()
+            checked = review_article(original, facts)
+            if checked != original:
+                saved.write_text(checked)
+                summary.append(f"- {facts['name']} 已校对，保留本版模型稿。")
+            else:
+                summary.append(f"- {facts['name']} 已有本版模型稿，跳过重写。")
             continue
         copy, result = model_copy(facts, readme if kind == "rust" else "")
         mode = "model" if copy else "basic"
@@ -392,7 +430,7 @@ def write(folder, day):
         path, article = render(day, kind, facts, copy, "模型中文稿" if mode == "model" else "中文基础稿")
         dest = folder / path
         dest.parent.mkdir(exist_ok=True)
-        dest.write_text(review_lead(article, facts) if mode == "model" else article)
+        dest.write_text(review_article(article, facts) if mode == "model" else article)
         current["files"][kind] = path
         current["modes"][kind] = mode
         summary.append(f"- {prose(copy['title'])}（{result}）")
