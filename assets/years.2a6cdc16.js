@@ -1,0 +1,1 @@
+import{u as r,i as n}from"./app.58b20328.js";function a(){const{posts:t}=r();return n(()=>{const s=new Map;for(const o of t.value){const e=o.info.date.slice(0,4);s.has(e)||s.set(e,[]),s.get(e).push(o)}return[...s.entries()]})}export{a as u};
