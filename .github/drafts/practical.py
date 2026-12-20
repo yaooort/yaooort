@@ -10,7 +10,7 @@ import qwen4
 import rustlib
 from experiment import ANARLOG, TAG
 
-REVISION = {"ai": 11, "rust": 10}
+REVISION = {"ai": 12, "rust": 11}
 
 
 def current_version(entry, kind):

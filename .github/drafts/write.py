@@ -150,9 +150,13 @@ def model_copy(facts, excerpt):
                 answer["limits"] = (
                     "第二次遇到 /posts 时，or_insert(0) 返回的是已有的计数。它不会把上一次的结果清零。"
                 )
-                answer["method"] = "第一次遇到一条路径，先插入 0。拿到可变引用以后再加 1。"
-                if re.search("副作用|一致|性能|分支|频次|桶|标准库", answer["purpose"]):
-                    answer["purpose"] = "这里只关心每个路径分别来了几次，没必要把每一条请求都存下来。"
+                if "entry" in answer["method"] or "桶" in answer["method"]:
+                    answer["method"] = (
+                        "entry 找到对应的条目，or_insert(0) 只在路径首次出现时插入 0。拿到可变引用以后再加 1。"
+                    )
+                answer["purpose"] = (
+                    "可以先把每条请求的路径取出来，读到一个就更新一次。这样只需要保存各条路径的计数。"
+                )
             if facts.get("story") and not all(answer.get(k) for k in ("purpose", "method", "limits")):
                 raise ValueError("Expected Chinese prose")
             if facts.get("id") == qwen4.TOPIC:
@@ -303,7 +307,11 @@ def render(day, kind, f, copy, mode):
                 if f["name"] not in title:
                     title = f["name"] + " · " + title
                 if f["name"] not in description:
-                    description = f["name"] + " " + description
+                    description = (
+                        f["name"] + " 更新了这些用法。" + description
+                        if not description.lower().startswith(f["repo"].split("/")[-1].lower())
+                        else description
+                    )
             else:
                 title, description = default, desc
         if "observations" in f:

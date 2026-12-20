@@ -186,3 +186,50 @@ class Daily(unittest.TestCase):
                 (d / "index.json").write_text(json.dumps({DAY: {"subjects": subjects, "issues": []}}))
                 with self.assertRaises(ValueError):
                     publish.pair(d, DAY)
+
+    def test_empty_release_paraphrases_rejected(self):
+        facts = {
+            "notes": [
+                {
+                    "note": "Fix Linux setup",
+                    "description": "On Linux a headless terminal should print a URL.",
+                }
+            ]
+            * 3
+        }
+        for text in (
+            "点击原文链接即可阅读改动信息。",
+            "此次发布有很多未提供给大家的文字，只要打开原始改动就可以了解所有详细变更范围。",
+        ):
+            with self.assertRaises(ValueError):
+                ai.translated(
+                    {"changes": [{"heading": "改动记录", "text": text}] * 3, "lead": "改了什么？"}, facts
+                )
+
+    def test_rss_fallback_excludes_old_or_other_subreddits(self):
+        radar = sources.Radar(DAY)
+        hits = [
+            {
+                "url": "https://www.reddit.com/r/" + name + "/comments/abc",
+                "title": "topic",
+                "created_at": stamp,
+            }
+            for name, stamp in [("LocalLLaMA", DAY), ("LocalLLM", DAY), ("LocalLLaMA", "2020-01-01")]
+        ]
+        with patch.object(
+            radar, "get", side_effect=lambda name, url, parse: parse(json.dumps({"hits": hits}))
+        ):
+            self.assertEqual(radar.indexed("LocalLLaMA"), ["topic"])
+
+    def test_no_hidden_unverified_number(self):
+        with self.assertRaises(ValueError):
+            write.validate(
+                {
+                    "title": "硬件对比",
+                    "summary": "同模型跑分",
+                    "lead": "一万元到五万元的预算差。",
+                    "sections": [["操作", ""], ["输出", ""]],
+                },
+                {},
+                "20999 54490",
+            )
