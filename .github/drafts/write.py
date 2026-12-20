@@ -65,6 +65,8 @@ def model_copy(facts, excerpt):
             excerpt = "Rust / GPUI。SQLite 的查询条件只有标题或 ID。week-18 是同名周会中较新的一场。"
         if "machines" in facts or "observations" in facts:
             evidence["materials"] = re.sub(r"```bash.*?```", "", material, flags=re.DOTALL)
+        if facts.get("name") == "casey/just":
+            excerpt = "Rust 命令运行器。当前目录已有 justfile，会自动发现它。"
         if excerpt:
             evidence["readme"] = excerpt[:700]
         data = {
@@ -117,6 +119,14 @@ def model_copy(facts, excerpt):
                 answer["lead"] = answer["lead"].split("？", 1)[0] + "？"
             if facts.get("story") in ("compare", "gguf"):
                 answer["title"], answer["summary"], _ = ai.metadata(facts)
+            if facts.get("story") == "compare":
+                answer["lead"] = ai.opening(facts)
+            if facts.get("name") == "casey/just":
+                answer["title"] = "Linux 下用 just 管理常用命令，统计日志行数、查错误"
+                answer["summary"] = (
+                    "在 Debian ARM64 安装 just，用一个 justfile 保存两条日志处理命令。列出任务、查看实际命令，区分标准输出和命令回显。"
+                )
+                answer["lead"] = "经常敲的几条命令，隔一段时间就忘了参数，能不能在项目里给它们起个短名字？"
             if facts.get("story") and not all(answer.get(k) for k in ("purpose", "method", "limits")):
                 raise ValueError("Expected Chinese prose")
             if facts.get("id") == qwen4.TOPIC:
@@ -129,6 +139,7 @@ def model_copy(facts, excerpt):
                 {"name": facts["name"]},
                 material
                 + "\n"
+                + " ".join(headings)
                 + brief(facts)
                 + "\n"
                 + excerpt[:700]
@@ -204,6 +215,12 @@ def validate(answer, facts, excerpt):
             re.IGNORECASE,
         ):
             raise ValueError("Read the CLI docs")
+        if re.search(
+            r"[零一二两三四五六七八九十百千几数半]+[万亿千百]元?|[零一二两三四五六七八九十百千]+(?:块钱|元|倍速|倍性能)|替代\s*Makefile|成交价为|实付价",
+            part,
+            re.IGNORECASE,
+        ):
+            raise ValueError("Unverified number")
         if any(count not in available for count in PARAM_COUNT.findall(part)):
             raise ValueError("Unverified parameter count")
         if not allowed.issuperset(numerals(part)):

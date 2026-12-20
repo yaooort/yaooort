@@ -4,6 +4,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from functools import lru_cache
 from html import unescape
 from pathlib import Path
 from urllib.error import HTTPError
@@ -158,6 +159,7 @@ def items(key, raw):
     ]
 
 
+@lru_cache(maxsize=12000)
 def token(s):
     return re.sub("[^a-z0-9]", "", s.lower())
 

@@ -9,7 +9,7 @@ import market
 import qwen4
 from experiment import ANARLOG, TAG
 
-REVISION = {"ai": 8, "rust": 7}
+REVISION = {"ai": 9, "rust": 8}
 
 
 def current_version(entry, kind):
@@ -155,6 +155,41 @@ def trial_sections(f):
     setup = [
         f"[GitHub Actions 运行记录]({run})。运行器是 4 核 Ubuntu 24.04 ARM64，CLI 在断网容器里运行，上限 2 核。"
     ]
+    if name == "casey/just":
+        if (
+            len(rows) != 5
+            or rows[3]["stdout"] != "3 app.log"
+            or rows[4]["stdout"] != "2:error disk full"
+            or rows[3].get("stderr") != "wc -l app.log"
+        ):
+            raise ValueError("Unexpected just results")
+        setup += ["这个例子在 Debian 13 容器里跑。", fence(trial["install"]), example(0)]
+        return [
+            ("安装 just", "\n\n".join(setup)),
+            (
+                "写个 justfile",
+                "\n\n".join(
+                    [
+                        "找个空目录，建一个三行的日志文件，把常用命令写成两个任务。",
+                        fence(trial["input"]),
+                        "在当前目录列出任务。",
+                        example(1),
+                        "想先看看 lines 会执行什么，执行下面这条。",
+                        example(2),
+                    ]
+                ),
+            ),
+            (
+                "查行数和错误位置",
+                "\n\n".join(
+                    [
+                        example(3),
+                        example(4),
+                        "这里贴的是标准输出。终端上还会多看到一行 `wc -l app.log`，那是 just 写到标准错误的命令回显。",
+                    ]
+                ),
+            ),
+        ]
     if name != ANARLOG:
         setup.append("容器使用 Debian 13，下面的安装命令适用于 Debian。")
         return [
@@ -270,6 +305,8 @@ def brief(f):
         )
     if "records" in f:
         return "从选择配置的角度写，解释价差和等待时间，给出只针对表内测试的具体判断。"
+    if f["name"] == "casey/just":
+        return "只写 just 命令运行器，不提 Makefile 和其他工具。purpose 解释任务名比翻 shell 历史方便在哪。method 说明当前目录直接执行会自动读取 justfile。limits 解释错误行前面的数字代表什么。只使用实跑信息。"
     if f["name"] == ANARLOG:
         return (
             "标题写 Anarlog、会议记录、Markdown。lead 用第一人称提问，记不清会上定的是周五还是下周一上线，怎么查原话？不要提前给答案。"

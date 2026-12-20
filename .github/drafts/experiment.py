@@ -136,6 +136,13 @@ def execute(name, work):
         )
         install = f"sudo apt-get update\nsudo apt-get install -y {pkg}"
         examples = [(cmd, expected)]
+        if binary == "just":
+            examples = [
+                ("just --list", "errors"),
+                ("just --show lines", "wc -l app.log"),
+                (cmd, expected),
+                ("just errors", "2:error disk full"),
+            ]
         if binary == "rg":
             examples.append(("rg -n -C 1 error app.log", "3-info done"))
         if binary == "fdfind":
@@ -183,7 +190,7 @@ if os.path.exists('/fixture.db'):
 else:
     open('app.log','w').write('info start\\nerror disk full\\ninfo done\\n')
     open('demo.rs','w').write('fn main() {}\\n')
-    open('justfile','w').write('lines:\\n    wc -l app.log\\n')
+    open('justfile','w').write('lines:\\n    wc -l app.log\\n\\nerrors:\\n    grep -n error app.log\\n')
 for cmd in """
         + repr([cmd for cmd, _ in commands])
         + """:
@@ -210,7 +217,14 @@ for cmd in """
             or (name != ANARLOG and not stdout.strip())
         ):
             raise ValueError("Missing expected CLI output: " + cmd)
-        results.append({"cmd": cmd, "exit": code, "stdout": stdout.rstrip("\n")})
+        results.append(
+            {
+                "cmd": cmd,
+                "exit": code,
+                "stdout": stdout.rstrip("\n"),
+                "stderr": stderr.rstrip("\n") if name == "casey/just" else "",
+            }
+        )
     if name == ANARLOG and not all(
         term in results[-1]["stdout"] for term in ("原定周五上线", "改到下周一上线")
     ):
@@ -221,7 +235,9 @@ for cmd in """
     if binary == "tokei":
         demo = r"printf 'fn main() {}\n' > demo.rs"
     if binary == "just":
-        demo += "\n" + r"printf 'lines:\n    wc -l app.log\n' > justfile"
+        demo += (
+            "\n" + r"printf 'lines:\n    wc -l app.log\n\nerrors:\n    grep -n error app.log\n' > justfile"
+        )
     return {
         "input": demo if name != ANARLOG else "app.db",
         "repo": name,

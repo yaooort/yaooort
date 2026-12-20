@@ -441,7 +441,7 @@ def metadata(f):
         rows = f["runs"]
         machines = "、".join(DEVICE[r["key"]] for r in rows)
         title = f"{f['model']} 跑分和价格对比，{machines}"
-        if len(title) > 62:
+        if len(title) > 60:
             title = f"{f['model']} 在不同平台的推理速度和价格"
         desc = f"{machines} 跑 {f['model']}，同为 {rows[0]['quant']} 量化。列出国内电商标价、测试参数、每秒生成的 token 数，算一下输出 256 个 token 要多久。"
         return title, desc, ["本地 AI", f["model"], rows[0]["engine"], *[DEVICE[r["key"]] for r in rows]]
@@ -457,6 +457,11 @@ def metadata(f):
         f"{f['name']} 的三处改动和升级前需要复查的用法，附原始合并请求。",
         ["AI 工具", TOOLS[f["repo"]]],
     )
+
+
+def opening(f):
+    devices = "、".join(DEVICE[r["key"]] for r in f["runs"])
+    return f"{devices} 跑同一个 {f['model']}，各写 256 个 token，要等多久？"
 
 
 def comparison(f):
@@ -502,6 +507,13 @@ def comparison(f):
         detail.append(f"- {label}，{r['stamp']} 的记录，[{r['weights']}]({HF}/{r['weights']})，{status}。")
     if any(r["key"] == "5090" for r in rows):
         prices += ["", "5090 这一栏只有显卡的钱。手上没有合适的主机，还得添上主板、CPU、内存和电源这些。"]
+    if len(rows) == 2:
+        cheap, costly = sorted(rows, key=lambda row: row["price"]["cny"])
+        delta = costly["price"]["cny"] - cheap["price"]["cny"]
+        prices += [
+            "",
+            f"单看这两笔标价，差了 {costly['price']['cny']:,} − {cheap['price']['cny']:,} = {delta:,} 元。",
+        ]
     prices += ["", "整机按芯片和内存找对应的在售配置，跑分记录里的机器未必是同一品牌和硬盘容量。"]
     perf += [
         "",
@@ -622,7 +634,7 @@ def guidance(f):
     if f["story"] == "compare":
         return (
             "这是公开的跨平台跑分。不要推断排名、倍数、成交价、实际库存和没有报告的版本。"
-            "从读者要买哪台设备的一个具体疑问切入。分别补充一项购买前的核对动作、如何看一个测试字段、一次复测建议。标题和摘要由编辑生成。"
+            "编辑生成标题、摘要和问题。补充文字不要出现价格、金额、倍数和数字。不要重复材料。purpose 提醒原有主机要检查哪一个条件。method 用生活化的语言解释上下文和输出长度有什么区别。limits 给出一个长对话复测场景。"
         )
     if f["story"] == "gguf":
         return "从磁盘空间不够的场景提问。分别解释一个选择量化档位的取舍、避免下载错文件的办法和只看文件大小的局限。不要声称实际下载过模型。"
