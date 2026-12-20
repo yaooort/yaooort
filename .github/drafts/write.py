@@ -113,6 +113,11 @@ def model_copy(facts, excerpt):
                 answer[k] = answer[k].replace("`", "").replace("；", "。").strip()
             if "？" in answer["lead"]:
                 answer["lead"] = answer["lead"].split("？", 1)[0] + "？"
+            if "observations" in facts:
+                if len(answer["title"]) > 60:
+                    answer["title"] = facts["model"] + " 在四台机器上的生成速度和装机预算"
+                if len(answer["summary"]) > 125:
+                    answer["summary"] = answer["lead"]
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
             if len(answer["lead"]) < 10 or not re.search(r"[。！？][”’]?$", answer["lead"]):
                 raise ValueError("Expected Chinese prose")
