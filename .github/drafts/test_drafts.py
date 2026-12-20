@@ -119,6 +119,19 @@ class Trial(unittest.TestCase):
             opener.return_value.open.return_value = response()
             self.assertIsNone(write.model_copy(facts, "")[0])
 
+    def test_review_only_changes_the_lead_and_is_repeatable(self):
+        header = "> 待审草稿 · 模型中文稿\n\n"
+        body = "\n\n## 数据\n\n12.97 token/s"
+        facts = {"name": "设备", "model": "Qwopus3.5-27B-v3", "gb": 128, "shared": True}
+        corrected = write.review_lead(header + "二十多亿参数的模型。" + body, facts)
+        self.assertIn(facts["model"], corrected)
+        self.assertNotIn("二十多亿", corrected)
+        self.assertTrue(corrected.endswith(body))
+        self.assertEqual(write.review_lead(corrected, facts), corrected)
+        self.assertEqual(
+            write.review_lead(header + "笔记存到本地。这种" + body, {}), header + "笔记存到本地。" + body
+        )
+
     def test_readme_keeps_features_after_shell_redirect(self):
         raw = b"Intro\n```sh\ncat <<EOF\nscript\nEOF\n```\nLocal SQLite export"
         self.assertEqual(collect.readme_text(raw), "Intro Local SQLite export")

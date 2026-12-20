@@ -28,6 +28,30 @@ def link(url, allowed):
     return url
 
 
+# Prefer the reported model identifier to an inferred parameter count in Chinese units.
+PARAM_COUNT = re.compile(
+    r"[零一二两三四五六七八九十百千0-9][零一二两三四五六七八九十百千万余多几点0-9.]*[亿万]\s*(?:个)?参数"
+)
+
+
+def review_lead(article, facts):
+    def fix(match):
+        lead = match["lead"]
+        if facts.get("model") and PARAM_COUNT.search(lead):
+            lead = (
+                f"在 {prose(facts['name'])} 上运行 {prose(facts['model'])}，"
+                f"{facts['gb']} GB {'统一内存' if facts['shared'] else '显存'}能带来怎样的体验？"
+                "要判断它能不能满足日常使用，先看这条公开测试用了什么模型、怎样量化，以及测的是哪一段速度。"
+            )
+        # A completed paragraph can end with a dangling connector in otherwise valid JSON.
+        lead = re.sub(
+            r"(?<=[。！？])\s*(?:这种|这就|这也|因此|但是|不过|所以|如果|因为|同时)\s*$", "", lead
+        )
+        return match["header"] + lead
+
+    return re.sub(r"(?m)^(?P<header>> 待审草稿[^\n]*\n\n)(?P<lead>[^\n]+)", fix, article, count=1)
+
+
 def model_copy(facts, excerpt):
     base, model, key = (
         os.getenv(k, "").strip() for k in ("OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY")
@@ -139,6 +163,9 @@ def validate(answer, facts, excerpt):
             raise ValueError("Expected Chinese prose")
         if re.search(r"[<>{}\[\]\r\n`\\]|https?:|www\.|我实测|我们实测|亲测|销量第一", part, re.IGNORECASE):
             raise ValueError("Expected plain text")
+        will_replace = part == answer["lead"] and facts.get("model")
+        if not will_replace and any(count not in available for count in PARAM_COUNT.findall(part)):
+            raise ValueError("Unverified parameter count")
         for number in re.findall(r"(?<!\d)\d+(?:\.\d+)?", part.replace(",", "")):
             if not re.search(r"(?<!\d)" + re.escape(number) + r"(?!\d)", available):
                 raise ValueError("Unverified number")
@@ -396,7 +423,14 @@ def write(folder, day):
     ]
     for kind, facts in current["subjects"].items():
         if current["modes"].get(kind) == "model":
-            summary.append(f"- {facts['name']} 已有模型稿，跳过重写。")
+            saved = folder / current["files"][kind]
+            original = saved.read_text()
+            checked = review_lead(original, facts)
+            if checked != original:
+                saved.write_text(checked)
+                summary.append(f"- {facts['name']} 校正导语，保留已生成的正文。")
+            else:
+                summary.append(f"- {facts['name']} 已有模型稿，跳过重写。")
             continue
         copy, result = model_copy(facts, readme if kind == "rust" else "")
         mode = "model" if copy else "basic"
@@ -405,7 +439,7 @@ def write(folder, day):
         path, article = render(day, kind, facts, copy, "模型中文稿" if mode == "model" else "中文基础稿")
         dest = folder / path
         dest.parent.mkdir(exist_ok=True)
-        dest.write_text(article)
+        dest.write_text(review_lead(article, facts) if mode == "model" else article)
         current["files"][kind] = path
         current["modes"][kind] = mode
         summary.append(f"- {prose(copy['title'])}（{result}）")
