@@ -84,11 +84,26 @@ def model_copy(facts, excerpt):
             url += "/chat/completions"
         blocks = layout(facts)
         headings = [title for title, _ in blocks]
-        prompt = STYLE + brief(facts)
+        prompt = (
+            STYLE
+            + brief(facts)
+            + """
+只输出以下六个键，全部是中文字符串。键名必须和下面完全一致，务必保留 summary 字段。
+{"title":"标题","summary":"搜索摘要","lead":"开头","purpose":"第一段","method":"第二段","limits":"第三段"}
+"""
+        )
         material = re.sub(r"\(https://[^)]+\)", "", "\n\n".join(text for _, text in blocks))
         if facts.get("id") == ANARLOG:
             excerpt = "Anarlog 2.0.20，Rust / GPUI。CLI 默认读本地 SQLite 里的笔记。转写和摘要服务可单独配置，录音文件单独保存。"
-        evidence = {"name": facts["name"], "materials": material, "readme": excerpt}
+        # The two verified briefs contain all the requested observations. Sending the same
+        # paragraphs twice makes small models copy the surrounding instructions back verbatim.
+        evidence = {"name": facts["name"], "readme": excerpt}
+        if facts.get("id") == RYZEN:
+            evidence["materials"] = (
+                "零刻 GTR9 Pro 与铭凡 MS-S1 MAX，都是 Ryzen AI Max+ 395，128GB 统一内存，2TB SSD。Gemma 4 26B A4B IT 各档量化的表格由编辑插入。"
+            )
+        elif facts.get("id") != ANARLOG:
+            evidence["materials"] = material
         data = {
             "model": model,
             "messages": [
@@ -99,7 +114,7 @@ def model_copy(facts, excerpt):
                 },
             ],
             "max_tokens": 6144,
-            "temperature": 0.35,
+            "temperature": 0.25,
             "response_format": {"type": "json_object"},
         }
         if model.lower().startswith("qwen"):
@@ -127,6 +142,8 @@ def model_copy(facts, excerpt):
             raise ValueError("Unexpected answer")
         answer = json.loads(text)
         try:
+            if isinstance(answer, dict) and not answer.get("summary") and answer.get("lead"):
+                answer["summary"] = answer["lead"]
             for k in ("title", "summary", "lead", "purpose", "method", "limits"):
                 if not isinstance(answer[k], str):
                     raise TypeError("Expected text")
@@ -143,7 +160,17 @@ def model_copy(facts, excerpt):
                 "Invalid section count or title": "标题或摘要长度",
                 "Read the CLI docs": "命令行说明",
             }
-            return None, "模型稿未通过内容校验（" + reasons.get(str(exc), "字段") + "）"
+            label = reasons.get(str(exc), "字段")
+            if isinstance(exc, KeyError) and exc.args[0] in (
+                "title",
+                "summary",
+                "lead",
+                "purpose",
+                "method",
+                "limits",
+            ):
+                label = "缺少 " + exc.args[0]
+            return None, "模型稿未通过内容校验（" + label + "）"
         return answer, "模型中文稿"
     except HTTPError as exc:
         return None, f"接口 HTTP {exc.code}"
