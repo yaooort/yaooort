@@ -8,11 +8,14 @@ import market
 import qwen4
 from experiment import ANARLOG, TAG
 
-REVISION = 6
+REVISION = {"ai": 7, "rust": 6}
 
 
 def current_version(entry, kind):
-    return entry.get("modes", {}).get(kind) == "model" and entry.get("revisions", {}).get(kind) == REVISION
+    return (
+        entry.get("modes", {}).get(kind) == "model"
+        and entry.get("revisions", {}).get(kind) == REVISION[kind]
+    )
 
 
 def fence(text, language="bash"):
@@ -244,10 +247,11 @@ Rust 文章只描述本次 Linux ARM64 日志能证明的行为。区分程序�
 def brief(f):
     if f.get("id") == qwen4.TOPIC:
         return (
-            "这是手动核对的跨平台案例。标题只写 Qwen4-35B-A3B 和一个具体问题，不列机器清单。标题不超过 38 个字符，summary 只写一句中文，80 个字符以内。"
-            "lead 问一张 5090 的钱是否值得花，自己一个人本地写代码。purpose 说明有现成电脑和从头装机怎么算钱。"
-            "method 给一个具体排查动作，比如把同一道代码题的 MTP 深度从 2 调到 8 再看速度。"
-            "limits 解释自己用和多人调用要分别测。严禁把标价说成已核实的到手价，禁止性能排序或下确定的胜负结论。"
+            "四个平台，一张独立显卡和三种整机。编辑会按核实的设备名称生成搜索摘要和标题。"
+            "lead 从桌面 RTX 5090 和一台 Mac Studio 的标价差距出发，问一句和本地跑 Qwen4 有关的具体问题。"
+            "purpose 给已有主机的人一个核对电源、机箱或装机预算的实用建议，不能推测具体规格。"
+            "method 结合 Spark 并发的结果，建议接多人服务时测什么。limits 给只想在家写代码的人一个可操作的复测建议。"
+            "三句只给建议，不复述数据，不留问句，不输出提纲。禁止把标价说成成交价，禁止不同测试之间排名。"
         )
     if "machines" in f:
         if f["machines"][0]["kind"] == "官方翻新":

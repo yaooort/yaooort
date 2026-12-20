@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import qwen4
 from collect import FIRST, LAST
 from practical import ANARLOG, REVISION, STYLE, brief, current_version, layout
 
@@ -113,11 +114,8 @@ def model_copy(facts, excerpt):
                 answer[k] = answer[k].replace("`", "").replace("；", "。").strip()
             if "？" in answer["lead"]:
                 answer["lead"] = answer["lead"].split("？", 1)[0] + "？"
-            if "observations" in facts:
-                if len(answer["title"]) > 60:
-                    answer["title"] = facts["model"] + " 在四台机器上的生成速度和装机预算"
-                if len(answer["summary"]) > 125:
-                    answer["summary"] = answer["lead"]
+            if facts.get("id") == qwen4.TOPIC:
+                answer["title"], answer["summary"] = qwen4.metadata(facts)
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
             if len(answer["lead"]) < 10 or not re.search(r"[。！？][”’]?$", answer["lead"]):
                 raise ValueError("Expected Chinese prose")
@@ -225,8 +223,7 @@ def render(day, kind, f, copy, mode):
         tags = ["本地 AI", "Mac", "llama.cpp"] if "machines" in f else ["本地 AI", "硬件"]
         if "observations" in f:
             tags.extend([f["model"], "llama.cpp"])
-            if f["model"].lower() not in title.lower():
-                title = f["model"] + " · " + title
+            title, description = qwen4.metadata(f)
     schema = {
         "@context": "https://schema.org",
         "@type": "BlogPosting",
@@ -321,7 +318,7 @@ def write(folder, day):
                 continue
             copy = base_copy(facts)
         else:
-            current["revisions"][kind] = REVISION
+            current["revisions"][kind] = REVISION[kind]
         path, article = render(day, kind, facts, copy, "模型中文稿" if mode == "model" else "中文基础稿")
         dest = folder / path
         dest.parent.mkdir(exist_ok=True)

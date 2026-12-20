@@ -172,6 +172,15 @@ class Trial(unittest.TestCase):
             "draft: true",
         ):
             self.assertIn(value, text)
+        title, summary = qwen4.metadata(facts)
+        self.assertLessEqual(len(title), 60)
+        self.assertLessEqual(len(summary), 125)
+        for label in ("RTX 5090", "DGX Spark", "Mac Studio", "Ryzen AI Max+ 395"):
+            self.assertIn(label, summary)
+        self.assertIn("0.52 秒", text)
+        self.assertTrue(
+            practical.current_version({"modes": {"rust": "model"}, "revisions": {"rust": 6}}, "rust")
+        )
         facts["observations"][0]["model"] = "other"
         with self.assertRaises(ValueError):
             practical.layout(facts)
