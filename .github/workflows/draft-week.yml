@@ -67,6 +67,15 @@ jobs:
         if: steps.window.outputs.enabled == 'yes'
         run: python3 .github/drafts/experiment.py
 
+      - name: 保存 Anarlog 演示数据库
+        if: steps.window.outputs.enabled == 'yes' && !inputs.check_only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anarlog-demo-${{ github.run_id }}
+          path: ${{ runner.temp }}/anarlog-demo/app.db
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: 传递采集记录和实跑输出
         if: steps.window.outputs.enabled == 'yes'
         id: capture

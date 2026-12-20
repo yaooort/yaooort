@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import sqlite3
 import subprocess
 import tarfile
@@ -29,13 +30,9 @@ PACKAGES = {
     ),
     "casey/just": ("just", "just", "just --list", "lines"),
     "chmln/sd": ("sd", "sd", "sd -p error ERROR app.log", "ERROR disk full"),
-    "dalance/procs": ("procs", "procs", "procs --version", "procs"),
     "bootandy/dust": ("du-dust", "dust", "dust -c -b app.log", "app.log"),
     "XAMPPRocky/tokei": ("tokei", "tokei", "tokei demo.rs", "Rust"),
-    "ClementTsang/bottom": ("bottom", "btm", "btm --version", "bottom"),
-    "ajeetdsouza/zoxide": ("zoxide", "zoxide", "zoxide init bash", "zoxide"),
     "eza-community/eza": ("eza", "eza", "eza --color=never app.log", "app.log"),
-    "starship/starship": ("starship", "starship", "starship module directory", "demo"),
     "sharkdp/hexyl": ("hexyl", "hexyl", "hexyl --color never app.log", "69"),
 }
 
@@ -182,7 +179,13 @@ for cmd in """
         term in results[-1]["stdout"] for term in ("原定周五上线", "改到下周一上线")
     ):
         raise ValueError("Incomplete exported transcript")
+    demo = r"printf 'info start\nerror disk full\ninfo done\n' > app.log"
+    if binary == "tokei":
+        demo = r"printf 'fn main() {}\n' > demo.rs"
+    if binary == "just":
+        demo += "\n" + r"printf 'lines:\n    wc -l app.log\n' > justfile"
     return {
+        "input": demo if name != ANARLOG else "app.db",
         "repo": name,
         "os": "ubuntu-24.04-arm",
         "arch": platform.machine(),
@@ -199,7 +202,12 @@ def probe(name):
     if platform.machine() != "aarch64" or os.getenv("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Requires an ARM64 Actions runner")
     with tempfile.TemporaryDirectory() as tmp:
-        return execute(name, Path(tmp))
+        trial = execute(name, Path(tmp))
+        if name == ANARLOG:
+            fixture = Path(os.environ["RUNNER_TEMP"]) / "anarlog-demo"
+            fixture.mkdir(exist_ok=True)
+            shutil.copyfile(Path(tmp) / "app.db", fixture / "app.db")
+        return trial
 
 
 if __name__ == "__main__":
@@ -207,5 +215,11 @@ if __name__ == "__main__":
     data, excerpt = json.loads(target.read_text())
     item = data["subjects"].get("rust")
     if item and "trial" not in item:
-        item["trial"] = probe(item["name"])
+        try:
+            item["trial"] = probe(item["name"])
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            if item["name"] == ANARLOG:
+                raise
+            data["subjects"].pop("rust")
+            data["issues"].append(f"Rust 命令行未通过实跑（{type(exc).__name__}），暂缓写稿")
     target.write_text(json.dumps([data, excerpt], ensure_ascii=False))

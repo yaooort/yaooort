@@ -10,17 +10,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from collect import FIRST, LAST
-from practical import (
-    ANARLOG,
-    REVISION,
-    RYZEN,
-    STYLE,
-    anarlog_sections,
-    brief,
-    current_version,
-    ryzen_sections,
-    shell,
-)
+from practical import ANARLOG, REVISION, STYLE, brief, current_version, layout
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -45,49 +35,6 @@ PARAM_COUNT = re.compile(
 )
 
 
-def review_lead(article, facts):
-    def fix(match):
-        lead = match["lead"]
-        if facts.get("model") and PARAM_COUNT.search(lead):
-            lead = (
-                f"在 {prose(facts['name'])} 上运行 {prose(facts['model'])}，"
-                f"{facts['gb']} GB {'统一内存' if facts['shared'] else '显存'}能带来怎样的体验？"
-                "要判断它能不能满足日常使用，先看这条公开测试用了什么模型、怎样量化，以及测的是哪一段速度。"
-            )
-        # A completed paragraph can end with a dangling connector in otherwise valid JSON.
-        lead = re.sub(
-            r"(?<=[。！？])\s*(?:这种|这就|这也|因此|但是|不过|所以|如果|因为|同时)\s*$", "", lead
-        )
-        if facts.get("id") == ANARLOG and not re.search(r"[。！？][”’]?$", lead):
-            lead = (
-                "周五上线，还是下周一上线？会上改了一次时间，想翻一下当时说的原话。"
-                "\n\nAnarlog 是用 Rust 和 GPUI 写的会议笔记工具。它的命令行默认读取本地 SQLite 数据库。"
-                "把记录导成 Markdown，直接用 `grep` 查就可以了。"
-            )
-        return match["header"] + lead
-
-    return re.sub(r"(?m)^(?P<header>> 待审草稿[^\n]*\n\n)(?P<lead>[^\n]+)", fix, article, count=1)
-
-
-def review_article(article, facts):
-    """Apply the same copy edits on first generation and on archived model drafts."""
-    article = review_lead(article, facts)
-    if facts.get("id") == RYZEN:
-        article = article.replace("；", "。")
-    if facts.get("id") == ANARLOG:
-        # Running --version is not a check of all dependencies. Show a real grep example
-        # on dummy lines instead of suggesting a meeting ID freezes a mutable transcript.
-        article = re.sub(r"(?m)^终端打印出版本号，.*依赖没有缺失。\n\n", "", article)
-        article = re.sub(
-            r"(?m)^比如某周会.*这只是举例.*$",
-            "拿几行模拟的会议记录试一下，`grep` 的结果如下。\n\n"
-            "```text\n1-测试会议\n2:周五上线\n3-还有问题需要处理\n4:改成下周一上线\n```\n\n"
-            "第 2 行和第 4 行都匹配到了。只看第一处，就把上线时间记错了。",
-            article,
-        )
-    return article
-
-
 def model_copy(facts, excerpt):
     base, model, key = (
         os.getenv(k, "").strip() for k in ("OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY")
@@ -109,26 +56,13 @@ def model_copy(facts, excerpt):
             url += "/chat/completions"
         blocks = layout(facts)
         headings = [title for title, _ in blocks]
-        prompt = (
-            STYLE
-            + brief(facts)
-            + """
-只输出以下六个键，全部是中文字符串。键名必须和下面完全一致，务必保留 summary 字段。
-{"title":"标题","summary":"搜索摘要","lead":"开头","purpose":"第一段","method":"第二段","limits":"第三段"}
-"""
-        )
+        prompt = STYLE + brief(facts)
         material = re.sub(r"\(https://[^)]+\)", "", "\n\n".join(text for _, text in blocks))
-        if facts.get("id") == ANARLOG:
-            excerpt = "Anarlog 2.0.20，Rust / GPUI。CLI 默认读本地 SQLite 里的笔记。转写和摘要服务可单独配置，录音文件单独保存。"
-        # The two verified briefs contain all the requested observations. Sending the same
-        # paragraphs twice makes small models copy the surrounding instructions back verbatim.
-        evidence = {"name": facts["name"], "readme": excerpt}
-        if facts.get("id") == RYZEN:
-            evidence["materials"] = (
-                "零刻 GTR9 Pro 与铭凡 MS-S1 MAX，都是 Ryzen AI Max+ 395，128GB 统一内存，2TB SSD。Gemma 4 26B A4B IT 各档量化的表格由编辑插入。"
-            )
-        elif facts.get("id") != ANARLOG:
-            evidence["materials"] = material
+        evidence = {"name": facts["name"], "materials": material}
+        if facts["name"] == ANARLOG:
+            excerpt = "Rust / GPUI。SQLite 的查询条件只有标题或 ID。week-18 是同名周会中较新的一场。"
+        if excerpt:
+            evidence["readme"] = excerpt[:700]
         data = {
             "model": model,
             "messages": [
@@ -169,29 +103,16 @@ def model_copy(facts, excerpt):
         try:
             if isinstance(answer, dict) and not answer.get("summary") and answer.get("lead"):
                 answer["summary"] = answer["lead"]
-            if isinstance(answer, dict) and facts.get("id") == ANARLOG:
-                # These steps already have verified instructions and commands. A missing
-                # optional comment must not discard a valid new opening and search summary.
-                answer.setdefault(
-                    "purpose", "能查到版本号，说明终端已经找到了 CLI。能否读到会议记录还得看数据库。"
-                )
-                answer.setdefault("method", "导出时用会议 ID，同名的会议也能分开。")
-                answer.setdefault(
-                    "limits",
-                    "比如会上先说“周五上线”，后面又改成“下周一上线”。把两处放一起看，改时间那句话就找到了。",
-                )
             for k in ("title", "summary", "lead", "purpose", "method", "limits"):
+                if k in ("purpose", "method", "limits"):
+                    answer.setdefault(k, "")
                 if not isinstance(answer[k], str):
                     raise TypeError("Expected text")
                 answer[k] = answer[k].replace("`", "").replace("；", "。").strip()
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
-            if (
-                facts.get("id") != ANARLOG
-                and len(answer["lead"]) < 12
-                and not re.search(r"[。！？]$", answer["lead"])
-            ):
+            if len(answer["lead"]) < 10 or not re.search(r"[。！？][”’]?$", answer["lead"]):
                 raise ValueError("Expected Chinese prose")
-            validate(answer, {"name": facts["name"]}, material + "\n" + brief(facts) + "\n" + excerpt)
+            validate(answer, {"name": facts["name"]}, material + "\n" + brief(facts) + "\n" + excerpt[:700])
         except (KeyError, ValueError, TypeError) as exc:
             # Only disclose fixed validator codes, never log any part of the provider response.
             reasons = {
@@ -232,7 +153,9 @@ def validate(answer, facts, excerpt):
     if len(parts[0]) > 60 or len(parts[1]) > 125 or not 2 <= len(answer["sections"]) <= 5:
         raise ValueError("Invalid section count or title")
     for heading, paragraph in answer["sections"]:
-        parts.extend((heading, paragraph))
+        parts.append(heading)
+        if paragraph:
+            parts.append(paragraph)
     # Tracking IDs, timestamps in query strings and link paths are not evidence for numbers.
     sources = {
         k: v for k, v in facts.items() if k not in ("id", "sample") and not str(v).startswith("https:")
@@ -264,58 +187,6 @@ def validate(answer, facts, excerpt):
             raise ValueError("Unverified parameter count")
         if not allowed.issuperset(numerals(part)):
             raise ValueError("Unverified number")
-
-
-def layout(f):
-    """Build trusted Markdown separately so the model cannot change a flag or table cell."""
-    if f.get("id") == RYZEN:
-        return ryzen_sections()
-    if f.get("id") == ANARLOG:
-        return anarlog_sections()
-    if f.get("id", "").startswith("ai:"):
-        if not f.get("prices") or not f.get("comparisons"):
-            raise ValueError("Missing prices or comparison")
-        vendor = link(
-            f["vendor"],
-            {"www.apple.com", "www.nvidia.com", "docs.nvidia.com", "nvidianews.nvidia.com", "www.amd.com"},
-        )
-        spec = link(f["spec"], {"raw.githubusercontent.com"})
-        unit = "统一内存" if f["shared"] else "显存"
-        config = [
-            f"[{prose(f['name'])}]({vendor})，{f['gb']} GB {unit}，{prose(f['memory_type'])}。",
-            "",
-            "| 型号 | 美国市场 | 日期 | 美元 |",
-            "| --- | --- | --- | --- |",
-        ]
-        for p in f["prices"]:
-            config.append(
-                f"| {prose(p['listing'])} | [{prose(p['type'])}]({spec}) | {p['date']} | {p['usd']:,} |"
-            )
-        results = [
-            "均为单机、单并发的公开记录。模型、引擎或上下文有差异的行只能各自参考。",
-            "",
-            "| 模型和量化 | 推理引擎 | 上下文 | 生成（token/s） | 500 个 token 估算 | 测试日期 |",
-            "| --- | --- | --- | --- | --- | --- |",
-        ]
-        for row in [f, *f["comparisons"]]:
-            source = link(row["benchmark"], {"raw.githubusercontent.com"})
-            model = link(row["model_url"], {"raw.githubusercontent.com"})
-            recipe = link(row["recipe"], {"raw.githubusercontent.com"})
-            results.append(
-                f"| [{prose(row['model'])} {prose(row['precision'])}]({model}) "
-                f"| [{prose(row['engine'])} {prose(row['version'])}]({recipe}) | {row['context']:,} "
-                f"| [{row['speed']}]({source}) | {500 / row['speed']:.1f} 秒 | {prose(row['measured']) or '未注明'} |"
-            )
-        results += ["", "估算时间 = 500 ÷ 生成速度，不含加载模型和处理输入的时间。"]
-        return [("配置和价格", "\n".join(config)), ("本地推理跑分", "\n".join(results)), ("注意事项", "")]
-    if not f.get("commands"):
-        raise ValueError("Missing README commands")
-    repo = link(f["url"], {"github.com"})
-    return [
-        ("安装", f"[{prose(f['name'])} 项目说明]({repo}#readme)\n\n" + shell(f["commands"]["install"])),
-        ("使用示例", shell(f["commands"]["example"])),
-        ("注意事项", ""),
-    ]
 
 
 def base_copy(facts):
@@ -363,6 +234,7 @@ def render(day, kind, f, copy, mode):
         ],
     }
     rows = [f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in metadata.items()]
+    status = "第三方公开跑分" if kind == "ai" else "GitHub Actions 实跑 · 模拟输入"
     body = [
         "---",
         *rows,
@@ -370,7 +242,7 @@ def render(day, kind, f, copy, mode):
         "",
         f"# {title}",
         "",
-        f"> 待审草稿 · {day} · {mode} · 依据公开资料整理，未经本站实测。",
+        f"> 待审草稿 · {day} · {mode} · {status}",
     ]
     if copy["lead"]:
         body.extend(["", prose(copy["lead"]), "", "<!-- more -->"])
@@ -407,21 +279,22 @@ def write(folder, day):
         "仅供审阅，未写入博客或部署。",
         "",
     ]
+    for kind, facts in prior.get("subjects", {}).items():
+        if kind not in current["subjects"]:
+            current["subjects"][kind] = facts
     for kind, facts in current["subjects"].items():
-        if current_version(current, kind):
-            saved = folder / current["files"][kind]
-            original = saved.read_text()
-            checked = review_article(original, facts)
-            if checked != original:
-                saved.write_text(checked)
-                summary.append(f"- {facts['name']} 已校对，保留本版模型稿。")
-            else:
-                summary.append(f"- {facts['name']} 已有本版模型稿，跳过重写。")
+        if current_version(current, kind) and facts["id"] == prior["subjects"][kind]["id"]:
+            summary.append(f"- {facts['name']} 已有本版模型稿，跳过重写。")
             continue
+        if (kind == "rust" and "trial" not in facts) or (kind == "ai" and facts.get("checked") != day):
+            if kind in current["files"]:
+                continue
+            raise ValueError("Evidence missing")
         copy, result = model_copy(facts, readme if kind == "rust" else "")
         mode = "model" if copy else "basic"
         if not copy:
             if current["modes"].get(kind) == "model":
+                current["subjects"][kind] = prior["subjects"][kind]
                 summary.append(f"- {facts['name']}（{result}，保留原稿，允许重试）")
                 continue
             copy = base_copy(facts)
@@ -430,7 +303,10 @@ def write(folder, day):
         path, article = render(day, kind, facts, copy, "模型中文稿" if mode == "model" else "中文基础稿")
         dest = folder / path
         dest.parent.mkdir(exist_ok=True)
-        dest.write_text(review_article(article, facts) if mode == "model" else article)
+        dest.write_text(article)
+        old_path = current["files"].get(kind)
+        if old_path and old_path != path and re.fullmatch(rf"{day}/{kind}-[a-z0-9_.-]+\.md", old_path):
+            (folder / old_path).unlink(missing_ok=True)
         current["files"][kind] = path
         current["modes"][kind] = mode
         summary.append(f"- {prose(copy['title'])}（{result}）")

@@ -14,7 +14,9 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-from practical import ANARLOG, RYZEN, commands, current_version, prices
+import market
+from experiment import ANARLOG, PACKAGES
+from practical import current_version
 
 REPO = "yaooort/yaooort"
 API = "https://api.github.com"
@@ -94,7 +96,7 @@ def clean(value, size=150):
 
 
 def readme_text(raw):
-    # Only commands() sees raw code. Keep shell redirects out of the plain-text excerpt.
+    # Never pass commands to the job that selects the program to execute.
     text = re.sub(r"(?ms)^\s*(?:```|~~~).*?^\s*(?:```|~~~)\s*$", " ", raw.decode("utf-8", "replace"))
     text = re.sub(r"!?\[([^\]]*)\]\([^)]+\)", r"\1", text)
     return clean(text, 5500)
@@ -127,6 +129,12 @@ def rust(day, history, used, articles):
             item = optional(API + "/repos/" + name)
             if item:
                 repos[name] = item
+    if history:
+        for name in PACKAGES:
+            if name not in repos:
+                item = optional(API + "/repos/" + name)
+                if item:
+                    repos[name] = item
     if not repos:
         raise RuntimeError("Both GitHub sources failed")
     yesterday = history.get(str(day - timedelta(days=1)), {}).get("stars", {})
@@ -145,15 +153,19 @@ def rust(day, history, used, articles):
         ):
             continue
         snapshots[rid] = total
+        if name not in PACKAGES and name != ANARLOG:
+            continue
         if "rust:" + rid in used or covered(articles, [name, name.split("/")[1]]):
             continue
         increase = daily.get(name)
         delta = total - yesterday[rid] if rid in yesterday else None
         change = total - week[rid] if rid in week else None
         # A cold search result has no growth baseline. Never label it trending.
-        if not increase and (delta is None or delta <= 0):
+        if not increase and (delta is None or delta <= 0) and (not history or total < 10000):
             continue
-        score = (increase if increase is not None else delta) + max(0, change or 0) / 7
+        score = (increase if increase is not None else delta or 0) + max(0, change or 0) / 7
+        if score <= 0:
+            score = total / 10**9  # Established projects below every positively trending tool.
         candidates.append(
             (
                 score,
@@ -176,11 +188,6 @@ def rust(day, history, used, articles):
         readme = optional(url + "/readme", binary=True, accept="application/vnd.github.raw+json")
         if not readme:
             continue
-        if story["id"] != ANARLOG:
-            examples = commands(readme, story["name"])
-            if not examples:
-                continue
-            story["commands"] = examples
         release = optional(url + "/releases/latest")
         if release and re.fullmatch(r"[\w.+-]{1,50}", release.get("tag_name", ""), re.ASCII):
             story["release"] = release["tag_name"]
@@ -294,7 +301,7 @@ def benchmark(key, records):
         row = min(rows, key=lambda r: abs(r["context_tokens"] - 4096))
         label = clean(model.get("served_name") or model["model_id"])
         precision = clean(model["weights"]["precision"])
-        pair = (label, precision, recipe["engine"]["name"], row["context_tokens"])
+        pair = (instance, precision, recipe["engine"]["name"], row["context_tokens"])
         if pair in seen or row["decode_tok_s"] < 0.01:
             continue
         seen.add(pair)
@@ -302,6 +309,8 @@ def benchmark(key, records):
             {
                 "engine": clean(recipe["engine"]["name"]),
                 "version": clean(recipe["engine"].get("version")),
+                "instance": instance,
+                "output": row.get("output_tokens"),
                 "model": label,
                 "precision": precision,
                 "context": row["context_tokens"],
@@ -315,73 +324,87 @@ def benchmark(key, records):
         )
         if len(results) == 3:
             break
-    if len(results) >= 2:
-        return {**results[0], "comparisons": results[1:]}
-    return None
+    return results
 
 
-def hardware(used, articles, now):
-    keys = [
-        k
-        for k, (q, name, _) in HARDWARE.items()
-        if "ai:" + k not in used and not covered(articles, [q, name])
-    ]
-    with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        stats = dict(zip(keys, pool.map(lambda k: discussion(HARDWARE[k][0], now), keys)))
-    if keys and not any(stats.values()):
-        raise RuntimeError("Hardware discussion source unavailable")
-    valid = {k: v for k, v in stats.items() if v and v["month"] >= 2}
-
-    def score(k):
-        v = valid[k]
-        return v["week"], v["week"] - v["prev"], v["month"]
-
-    if not valid:
-        return None
+def registered_pairs(keys, day):
+    """Ignore MSRP and generic system prices. Accept only same-day in-stock CN listings."""
+    offers = {}
+    for key in keys:
+        spec = optional(f"{REGISTRY}/hardware/{key}.json")
+        if not spec or spec.get("id") != key or spec["memory"].get("vram_gb") != HARDWARE[key][2]:
+            continue
+        for offer in spec.get("commercial", {}).get("prices", []):
+            if (
+                offer.get("scope") == "current_in_stock_retail_listing"
+                and offer.get("region") == "CN"
+                and offer.get("currency") == "CNY"
+                and str(offer.get("as_of", "")).startswith(day)
+                and positive(offer.get("amount"))
+                and offer.get("configuration")
+                and urlsplit(offer.get("source", {}).get("url", "")).hostname in market.VENDORS
+            ):
+                offers[key] = offer
+                break
+    if len(offers) < 2:
+        return
     index = fetch(REGISTRY + "/index/collections.json")["collections"]["speed-sweep"]
-    for key in sorted(valid, key=score, reverse=True):
-        query, name, gb = HARDWARE[key]
-        url = f"{REGISTRY}/hardware/{key}.json"
-        spec = optional(url)
-        if not spec or spec.get("id") != key or spec["memory"].get("vram_gb") != gb:
-            continue
-        vendor = next(
-            (
-                s["url"]
-                for s in spec["sources"]
-                if s["kind"] == "vendor"
-                and urlsplit(s["url"]).hostname
-                in {
-                    "www.apple.com",
-                    "www.amd.com",
-                    "www.nvidia.com",
-                    "nvidianews.nvidia.com",
-                    "docs.nvidia.com",
+    seen = {}
+    for key, offer in offers.items():
+        for row in benchmark(key, index):
+            pair = market.registry_key(row)
+            if not pair:
+                continue
+            if pair in seen and key != seen[pair][0]:
+                other, first, old = seen[pair]
+                yield {
+                    "id": "ai:" + "-vs-".join(sorted((key, other))),
+                    "name": HARDWARE[other][1] + " vs " + HARDWARE[key][1],
+                    "checked": day,
+                    "model": row["model"],
+                    "precision": row["precision"],
+                    "records": [
+                        {"hardware": other, "quote": old, "measurement": first},
+                        {"hardware": key, "quote": offer, "measurement": row},
+                    ],
                 }
-            ),
-            None,
-        )
-        if not vendor:
-            continue
-        offers = prices(spec)
-        if not offers and "ai:" + key != RYZEN:
-            continue
-        perf = benchmark(key, index)
-        if perf:
-            return {
-                "id": "ai:" + key,
-                "name": name,
-                "query": query,
-                "gb": gb,
-                "shared": "unified" in spec["memory"]["vram_type"].lower(),
-                "memory_type": clean(spec["memory"]["vram_type"]),
-                "prices": offers,
-                "spec": url,
-                "vendor": vendor,
-                **valid[key],
-                **perf,
-            }
-    return None
+            seen[pair] = (key, row, offer)
+
+
+def apple_pairs(day):
+    stock = optional(market.REFURB, binary=True, accept="text/html")
+    page = optional(market.BENCH, binary=True, accept="text/html")
+    if not stock or not page:
+        return []
+    offers = market.official_stock(stock.decode(), day)
+    # Only parse the benchmark summary, not user comments or example runs.
+    return list(market.candidates(offers, market.summary_table(page.decode()), day))
+
+
+def hardware(used, articles, now, day):
+    if day == market.DAY:
+        return market.comparison(market.checked_rows(day), day)
+    valid = [k for k, (q, name, _) in HARDWARE.items() if not covered(articles, [q, name])]
+    candidates = list(registered_pairs(valid, day))
+    if not candidates:
+        candidates = apple_pairs(day)
+    choices = {f["id"]: f for f in candidates if f["id"] not in used and not covered(articles, [f["name"]])}
+
+    def queries(f):
+        if "records" in f:
+            return [HARDWARE[r["hardware"]][0] for r in f["records"]]
+        return [m["chip"] for m in f["machines"]]
+
+    keys = sorted({q for f in choices.values() for q in queries(f)})
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        counts = dict(zip(keys, pool.map(lambda q: discussion(q, now), keys)))
+    for f in choices.values():
+        f["interest"] = [counts[q] for q in queries(f) if counts[q]]
+
+    def score(f):
+        return (sum(v["week"] for v in f["interest"]), sum(v["month"] for v in f["interest"]))
+
+    return max(choices.values(), key=score, default=None)
 
 
 def collect(folder, day):
@@ -394,7 +417,10 @@ def collect(folder, day):
     today = history.get(str(day), {})
     used = {item["id"] for data in history.values() for item in data["subjects"].values()}
     articles = "\n".join(p.read_text() for p in Path("blog/posts").glob("*.md")).lower()
-    subjects = today.get("subjects", {})
+    subjects = dict(today.get("subjects", {}))
+    # Supersede only the obsolete trial-day data, keeping the original archive intact.
+    if str(day) == market.DAY and subjects.get("ai", {}).get("id") == "ai:ryzen-ai-max-plus-395-128gb":
+        del subjects["ai"]
     result = {"subjects": subjects, "stars": today.get("stars", {}), "issues": []}
     excerpt = ""
     for kind in ["rust", "ai"]:
@@ -411,7 +437,7 @@ def collect(folder, day):
             if kind == "rust":
                 story, result["stars"], excerpt = rust(day, history, used, articles)
             else:
-                story = hardware(used, articles, int(time.time()))
+                story = hardware(used, articles, int(time.time()), str(day))
             if story:
                 subjects[kind] = story
             else:
