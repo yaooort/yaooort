@@ -73,6 +73,15 @@ class Trial(unittest.TestCase):
             self.assertEqual(req.full_url, "https://api.example.org/v1/chat/completions")
             self.assertTrue(req.get_header("User-agent").startswith("Oort-Drafts/"))
             self.assertEqual(req.get_header("Accept"), "application/json")
+            data = json.loads(req.data)
+            self.assertEqual(data["response_format"], {"type": "json_object"})
+            self.assertNotIn("chat_template_kwargs", data)
+            with patch.dict(os.environ, OPENAI_MODEL="Qwen4-test"):
+                record["choices"][0]["message"]["content"] = "<think></think>\n" + json.dumps(answer)
+                opener.return_value.open.return_value = io.BytesIO(json.dumps(record).encode())
+                self.assertEqual(write.model_copy({}, "")[0], answer)
+                payload = json.loads(opener.return_value.open.call_args.args[0].data)
+                self.assertFalse(payload["chat_template_kwargs"]["enable_thinking"])
             record["choices"][0]["finish_reason"] = "length"
             opener.return_value.open.return_value = io.BytesIO(json.dumps(record).encode())
             self.assertEqual(write.model_copy({}, ""), (None, "模型输出被截断"))

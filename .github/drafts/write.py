@@ -54,7 +54,8 @@ def model_copy(facts, excerpt):
 硬件稿需区分统一内存和显存，解释给定模型的运行条件、瓶颈和选型建议。
 原始数字表、来源链接和热度说明由系统另外生成，无需重复。引用事实只能来自输入。
 禁止编造参数、价格、销量、命令、版本和亲测经历，不提供原始代码或链接，不照搬原文。
-请使用纯文本，不写 Markdown、HTML 或脚本。"""
+各字段须有中文。小标题不要编号，正文不要换行，不写 Markdown、HTML 或脚本。
+正文中避免重复表格和数字，型号、版本如需提及必须沿用原文写法。只返回完整的 JSON 对象。"""
         data = {
             "model": model,
             "messages": [
@@ -64,8 +65,11 @@ def model_copy(facts, excerpt):
                     "content": json.dumps({"facts": facts, "readme": excerpt}, ensure_ascii=False),
                 },
             ],
-            "max_tokens": 2400,
+            "max_tokens": 6144,
+            "response_format": {"type": "json_object"},
         }
+        if model.lower().startswith("qwen"):
+            data["chat_template_kwargs"] = {"enable_thinking": False}
         req = Request(
             url,
             data=json.dumps(data).encode(),
@@ -76,13 +80,14 @@ def model_copy(facts, excerpt):
                 "User-Agent": "Oort-Drafts/1.0 (+https://github.com/yaooort/yaooort)",
             },
         )
-        with build_opener(NoRedirect).open(req, timeout=80) as response:
+        with build_opener(NoRedirect).open(req, timeout=150) as response:
             obj = json.loads(response.read(500_000))
         choice = obj["choices"][0]
         if choice.get("finish_reason") == "length":
             return None, "模型输出被截断"
         text = (choice["message"]["content"] or "").strip()
-        text = re.sub(r"^<think>.*?</think>\s*", "", text, count=1, flags=re.DOTALL)
+        # Some compatible endpoints include a reasoning prefix in the content field.
+        text = text.rpartition("</think>")[-1].strip()
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
         if key in text or "Bearer " in text:
             raise ValueError("Unexpected answer")
