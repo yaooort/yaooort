@@ -48,6 +48,15 @@ PARAM_COUNT = re.compile(
 )
 
 
+def app_text(value):
+    if isinstance(value, list) and value and all(isinstance(x, str) for x in value):
+        value = "".join(value)
+    if not isinstance(value, str):
+        raise TypeError("Expected text")
+    # Normalize presentation only. Keep every sentence subject to the evidence checks.
+    return re.sub(r"\s+>\s+", " → ", " ".join(value.split())).replace("`", "").replace("；", "。").strip()
+
+
 def model_copy(facts, excerpt, retry=""):
     base, model, key = (
         os.getenv(k, "").strip() for k in ("OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY")
@@ -129,9 +138,20 @@ def model_copy(facts, excerpt, retry=""):
             keys = ("purpose", "method", "limits")
             if facts.get("story") == "app":
                 keys = APP_FIELDS
+                for field in ("title", "summary", "lead", "purpose", "install", "result", "limits"):
+                    answer[field] = app_text(answer[field])
                 steps = answer.pop("steps")
                 if isinstance(steps, list) and all(isinstance(step, str) for step in steps):
-                    steps = [checked_step(step) for step in steps]
+                    steps = [
+                        checked_step(
+                            re.sub(
+                                r"^(?:第[一二三四五六七1-7]步[，、. ：:]?|[1-7][、.．]\s*)",
+                                "",
+                                app_text(step),
+                            )
+                        )
+                        for step in steps
+                    ]
                 if (
                     not isinstance(steps, list)
                     or not 5 <= len(steps) <= 7
@@ -142,7 +162,7 @@ def model_copy(facts, excerpt, retry=""):
                     or len(set(steps)) != len(steps)
                 ):
                     raise ValueError("Step format")
-                answer["steps"] = [step.replace("`", "").replace("；", "。").strip() for step in steps]
+                answer["steps"] = steps
                 answer["method"] = "".join(answer["steps"])
             for k in ("title", "summary", "lead", *keys):
                 if not isinstance(answer[k], str):
@@ -173,15 +193,17 @@ def model_copy(facts, excerpt, retry=""):
         except (KeyError, ValueError, TypeError) as exc:
             # Only disclose fixed validator codes, never log any part of the provider response.
             reasons = {
-                "Expected Chinese prose": "中文段落",
+                "Expected Chinese prose": "导语用中文句号结尾，所有文字字段用中文，每段只写一个动作和场景",
+                "Expected text": "除 steps 是字符串数组之外，其他字段必须是一个字符串",
+                "Backstage copy": "安装说明仅写系统名称、安装方式和权限，勿列出处理器型号、程序运行环境或安装包完整文件名",
                 "Thin article": "正文过短，补足每一步的具体操作和结果解读，应用教程至少写满 700 个汉字",
                 "Short section": "导语至少 40 字，每节至少 70 字，逐节补充不同的操作信息",
                 "Step format": "steps 必须是五至七个不同的中文字符串组成的数组，每步至少 45 字",
                 "Missing intro": "开头写明软件名称和具体用途",
                 "Unknown control": "提到了原文没有的操作入口，只保留资料可核对的实际步骤",
                 "Overclaim": "没有证据保证准确率或功能生效，改写成读者可对照的操作",
-                "Off-topic copy": "偏离使用场景或包含后台说明",
-                "Expected plain text": "正文格式",
+                "Off-topic copy": "聚焦桌面界面的实际使用，删除任何编程、API 调用、包管理器和后台说明",
+                "Expected plain text": "只写自然中文，禁止营销话术、链接、方括号、Markdown、HTML，菜单路径用右箭头",
                 "Unverified parameter count": "参数量",
                 "Unverified number": "数字来源",
                 "Invalid section count or title": "标题或摘要长度",
@@ -219,9 +241,12 @@ def validate(answer, facts, excerpt):
         raise TypeError("Sections must be a list")
     if len(parts[0]) > 60 or len(parts[1]) > 125 or not 2 <= len(answer["sections"]) <= 5:
         raise ValueError("Invalid section count or title")
-    for heading, paragraph in answer["sections"]:
+    for i, (heading, paragraph) in enumerate(answer["sections"]):
         parts.append(heading)
-        if paragraph:
+        if i == 2 and "steps" in answer and paragraph == "".join(answer["steps"]):
+            # A tutorial is rendered as separate steps, not a single paragraph.
+            parts.extend(answer["steps"])
+        elif paragraph:
             parts.append(paragraph)
     # Tracking IDs, timestamps in query strings and link paths are not evidence for numbers.
     sources = {
@@ -445,7 +470,7 @@ def write(folder, day):
             for attempt in range(2):
                 if copy or (attempt and "内容校验" not in result):
                     break
-                print("Retry", kind, result)
+                print("Retry", kind, result, flush=True)
                 copy, result = model_copy(facts, readme if kind == "tool" else "", retry=result)
         mode = "model" if copy else "basic"
         if not copy:

@@ -397,6 +397,20 @@ Press export to save your results.
                 )[0]
             )
             copy, msg = respond(answer)
+            long_steps = [
+                step + "。".join(["保留当时的记录，核对发言人与日期"] * 9) + "。" for step in answer["steps"]
+            ]
+            self.assertGreater(len("".join(long_steps)), 900)
+            expanded, msg_expanded = respond(
+                answer | {"steps": long_steps, "install": ["创建项目后，", answer["install"]]}
+            )
+            self.assertIsNotNone(expanded, msg_expanded)
+            self.assertIsNone(
+                respond(answer | {"steps": [*long_steps[:-1], long_steps[-1] + "运行器为 ARM64。"]})[0]
+            )
+            self.assertIsNone(
+                respond(answer | {"steps": [*long_steps[:-1], long_steps[-1] + "共计 99321 条。"]})[0]
+            )
             self.assertIsNotNone(copy, msg)
             _, raw = write.render(DAY, "ai", facts, copy, "模型中文稿")
             public = publish.public(raw, DAY, "ai", facts["id"])

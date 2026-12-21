@@ -41,7 +41,7 @@ EXCLUDE = re.compile(
     re.I,
 )
 META = re.compile(
-    r"dependabot|chore:|xcode-select|bunx |QA_FFPROBE|setx |export on |git clone|sudo |from source|npm run|command line tools|\b(?:ci|deps|CVE-\d+|refactor|security|telemetry|lockfile|bump|lint)\b|\b(?:pip|npm|cargo|brew) install|curl |wget |by @",
+    r"dependabot|chore:|special thanks|^star .*github|^steps for the agent|readiness\.json|coding agent|freefall client|--fake|one.line installer|shell script|CLI installed|^from source|run setup:api|^keep the original desktop update|^\d+: .*revision|xcode-select|bunx |QA_FFPROBE|setx |export on |git clone|sudo |from source|npm run|command line tools|\b(?:ci|deps|CVE-\d+|refactor|security|telemetry|lockfile|bump|lint)\b|\b(?:pip|npm|cargo|brew) install|curl |wget |by @",
     re.I,
 )
 
