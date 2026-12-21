@@ -317,6 +317,62 @@ COMPARISONS = {
 }
 
 
+# Reviewed, version-specific notes supplement the live release, never its score.
+# Sources are the pinned Mac setup instructions, Dubbing guide and Freefall mode table.
+TASKS = {
+    ("walidboulanouar/freefall", "v0.3.0"): (
+        "只教读者在 Mac 上用 Freefall 找到网页上的搜索框并填入“周末露营清单”。全程用同一个无敏感信息的网页，输入后停下，不提交。"
+        "Mac 版要求苹果芯片和 macOS 14 及以上。Windows 和 Linux 有预览版。DMG 拖入应用程序。该版未签名，遇到安全警告先核验来源，无把握停止。"
+        "菜单栏可打字，第一次可选 See it work first 演示滚动。Demo 是固定演示，不会实际点击或输入。正式操作要用支持看图的模型，按引导设置。"
+        "屏幕录制后重开软件，检查辅助功能权限。Settings → Privacy 可选 Private mode 限制共享的应用，云端模型可能收到屏幕信息。"
+        "用文字操作，不介绍说话快捷键。手动选 Guide 只标位置，手动选 Dry-run 只预演，手动选 Background 重新发指令才实际输入。"
+        "Background 是 Mac 默认操作模式，动鼠标不会终止它。在一秒内连按两次 Esc 停止。"
+    ),
+    ("debpalash/VoiceStudio", "v0.6.1"): (
+        "只讲在苹果芯片 Mac 上给自己有权使用的一段英文录屏配中文。四句英文对白已经有中文 SRT。字幕里一句话太长，以修改这句为例。"
+        "Mac 本地配音需要苹果芯片和 macOS 13.3 起，预留约 10 GB，Intel Mac 只能连接其他机器打开界面。DMG 拖进应用程序，首次联网下载模型。"
+        "打开 Dubbing，点 New project，拖入视频。中文稿选 Translated SRT，跳过听写和翻译。英文原稿才选 Original SRT。"
+        "目标语言选中文，点 Prepare project。Cast 里选有授权的已保存音色，预览前看 Review generation 再点 Start generation。"
+        "在 Transcript 缩短一句，例如把“请移动鼠标并点击右上角的保存按钮”改成“点右上角保存”。改词后选 Regenerate changed，复用数量看实际计划。"
+        "Preview 试听，Export 选 MP4，Default Track 选中文。别把跳转按钮当作生成按钮。"
+    ),
+}
+
+
+def author_material(f):
+    info = {k: f[k] for k in ("name", "tag", "stamp", "description", "release")}
+    # Give the writer platform and file type instead of filling the guide with build identifiers.
+    info["installers"] = list(
+        dict.fromkeys(
+            {
+                "dmg": "macOS 磁盘映像 DMG",
+                "exe": "Windows EXE",
+                "msi": "Windows MSI",
+                "deb": "Linux DEB",
+                "appimage": "Linux AppImage",
+                "apk": "安卓 APK",
+            }[p.rsplit(".", 1)[1].lower()]
+            for p in f.get("installers", [])
+        )
+    )
+    info["comparison"] = COMPARISONS.get(f["repo"], ())[:2]
+    brief = TASKS.get((f["repo"], f["tag"]))
+    if brief:
+        info["guide"] = brief
+    else:
+        info["guide"] = "\n".join(
+            dict.fromkeys(
+                line
+                for line in f["guide"].splitlines()
+                if not re.search(
+                    r"(?i)\b(?:cli|runtime|ad.hoc build|sdk|loader|pytest|compiler|terminal|developer mode|backend)\b|--[a-z]+|arm64|aarch64",
+                    line,
+                )
+            )
+        )
+    return info
+
+
 def paths(readme, repo=""):
     # Resolve only paths belonging to this repository, always at the selected release.
     if repo:
@@ -527,8 +583,10 @@ def sections(f):
     links = [f"[使用说明]({url}/tree/{f['tag']}#readme)"]
     links.extend(f"[功能说明 {pr}]({url}/pull/{pr})" for pr in f.get("references", []) if pr.isdigit())
     baseline = COMPARISONS.get(f["repo"])
-    comparison = f"[{baseline[0]}]({baseline[2]}){baseline[1]}" if baseline else ""
+    comparison = f"对照阅读 · [{baseline[0]}]({baseline[2]})" if baseline else ""
     release = f"[{f['name']} {f['tag']} 下载与版本说明]({url}/releases/tag/{f['tag']})"
+    if (f["repo"], f["tag"]) == ("debpalash/VoiceStudio", "v0.6.1"):
+        links.append(f"[导出设置]({url}/blob/{f['tag']}/docs/dubbing/export.md)")
     for path in f.get("docs", []):
         if not ASSET.fullmatch(path) or not path.endswith(".md"):
             raise ValueError("Invalid guide")

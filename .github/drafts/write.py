@@ -88,9 +88,7 @@ def model_copy(facts, excerpt, retry=""):
         material = re.sub(r"\(https://[^)]+\)", "", "\n\n".join(text for _, text in blocks))
         evidence = {"name": facts["name"], "materials": material}
         if facts.get("story") == "app":
-            evidence = {k: facts[k] for k in ("name", "tag", "stamp", "description", "release", "guide")}
-            evidence["installers"] = facts.get("installers", [])
-            evidence["comparison"] = apps.COMPARISONS.get(facts["repo"], ())[:2]
+            evidence = apps.author_material(facts)
         elif "trial" in facts:
             demo = DEMOS[facts["name"]]
             evidence.update(name=demo.product, task=demo.task, notes=demo.notes, headings=headings)
@@ -152,6 +150,12 @@ def model_copy(facts, excerpt, retry=""):
                         )
                         for step in steps
                     ]
+                    # A short instruction can share a paragraph with its explanation.
+                    while len(steps) > 5 and len(steps) <= 8 and min(map(len, steps)) < 45:
+                        idx = min(range(len(steps)), key=lambda n: len(steps[n]))
+                        if idx == len(steps) - 1:
+                            idx -= 1
+                        steps[idx : idx + 2] = [steps[idx] + steps[idx + 1]]
                 if (
                     not isinstance(steps, list)
                     or not 5 <= len(steps) <= 7
@@ -195,7 +199,9 @@ def model_copy(facts, excerpt, retry=""):
             reasons = {
                 "Expected Chinese prose": "导语用中文句号结尾，所有文字字段用中文，每段只写一个动作和场景",
                 "Expected text": "除 steps 是字符串数组之外，其他字段必须是一个字符串",
-                "Backstage copy": "安装说明仅写系统名称、安装方式和权限，勿列出处理器型号、程序运行环境或安装包完整文件名",
+                "Backstage copy": "安装说明只写系统名称、安装方式和权限，删除文件名、开发和构建细节",
+                "Unsafe install": "不要指示用户跳过系统安全警告",
+                "Mixed modes": "照材料写同一个露营清单搜索任务，依次让读者手动选 Guide、Dry-run、Background，三者不能混淆",
                 "Thin article": "正文过短，补足每一步的具体操作和结果解读，应用教程至少写满 700 个汉字",
                 "Short section": "导语至少 40 字，每节至少 70 字，逐节补充不同的操作信息",
                 "Step format": "steps 必须是五至七个不同的中文字符串组成的数组，每步至少 45 字",

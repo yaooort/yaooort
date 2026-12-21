@@ -4,6 +4,7 @@ import re
 from urllib.parse import urlsplit
 
 import ai
+import apps
 import experiment
 import market
 import qwen4
@@ -183,8 +184,9 @@ STYLE = """你给 Oort 的个人博客写中文软件使用笔记。读者想把
 """
 APP_GUIDE = """写成一篇拿着就能动手的中文图文教程，正文约 1200 到 1600 字。读者从未用过这款软件。以一个具体任务贯穿全文，结合 release 和 guide，重点讲使用。禁止写成新闻和版本更新。不要编造按钮、截图内容、命令、测试数据、隐私保证或个人体验。官方演示注明来源，自己构造的材料写明是例子。引用数据和界面英文名要能在材料里找到。说明何时由软件自动完成，不要让人手点不存在的入口。
 开头先用软件名说清它是干什么的。接着给一个常遇到的麻烦，把同一个任务交给两种工具各会怎么做，比较在哪一步省事，什么情况下原来的工具更合适。comparison 里有同类产品资料才可以点名，否则以一种明确的常用工具和实际操作为对照。别捏造竞品缺陷、价格或效率差距。
-安装部分根据 installers 和 guide 写清适用系统、官方下载入口、安装方式、首次启动、模型或权限、怎么确认准备就绪。优先写资料最全的平台，按系统和芯片中文名称说明选包，别抄一串文件名。不要建议跳过系统安全提示。DMG、EXE 等写清文件类型即可。不要提 ARM64、AArch64、编译器、构建环境、运行环境、服务端部署或命令行选项。
+安装部分根据 installers 和 guide 写清适用系统、官方下载入口、安装方式、首次启动、模型或权限、怎么确认准备就绪。优先写资料最全的平台，按系统和芯片中文名称说明选包，别抄一串文件名。不要建议跳过系统安全提示。DMG、EXE 等写清文件类型即可。只讲读者用到的桌面安装包，省略架构代号和底层组件细节。遇到安全拦截必须提醒先核验来源，禁止写直接点允许。
 steps 固定写六步，每步约 100 至 120 字，各写一个动作、关键选择与理由、下一步前能看到什么。给出一段能照填的内容，讲清最后怎样保存或取出成果。不要在数组元素内编号。result 回到输入样例，给出具体核对点和一个容易忽略的反例。limits 写两种实际故障的症状、可能原因和排查顺序。资料不足时只写有依据的部分。用普通话短句，不用冒号、分号，不重复小标题和上文。
+每一节的样例、输入方式、预期结果保持一致。guide 给了具体任务时沿用它，按文档区分演示、预览与真实执行。不得替按钮虚构确认、保存或提交等行为。不要从 description 的宣传口号推断效果。
 只按这个 JSON 对象输出，所有值用中文，除 steps 数组外每个值是单段纯文本。
 {"title":"软件名和任务","summary":"搜索摘要","lead":"软件用途和场景，约一百字","purpose":"同类比较和取舍，约一百八十字","install":"安装到首次配置，约两百字","steps":["样例准备","找入口","配置选项","用样例操作","检查中间结果","导出或保存"],"result":"如何用输入检查结果，约一百五十字","limits":"具体排错，约一百五十字"}"""
 TOOL_GUIDE = """命令、安装和原始输出由编辑自动贴出。请只写这些操作前后的说明，避免照抄命令。purpose、method、limits 各写约 120 字，内容不重复。请只写有依据的好处，不要说工具能免去人工复核。给读者一个实用办法核对结果，不能只比字符数。除原始输出外不添加数字，不加序号。不要把演示数据说成真实业务数据。
@@ -220,7 +222,15 @@ def check_depth(answer, facts):
     text = "".join([answer["title"], answer["summary"], answer["lead"], *paragraphs])
     if facts.get("story") == "app":
         evidence = " ".join(facts.get(k, "") for k in ("name", "release", "guide", "description")).casefold()
-        evidence += " " + " ".join(facts.get("installers", [])).casefold()
+        notes = apps.TASKS.get((facts.get("repo"), facts.get("tag")), "")
+        evidence += " " + notes.casefold() + " " + " ".join(facts.get("installers", [])).casefold()
+        if re.search(r"(?:跳过安全|关闭防护|直接放行|点允许即可|强制打开|关闭杀毒|绕过系统|忽略警告)", text):
+            raise ValueError("Unsafe install")
+        if facts.get("repo") == "walidboulanouar/freefall" and notes:
+            if not all(word in text for word in ("Guide", "Dry-run", "Background", "露营")) or re.search(
+                "自动.{0,4}预演|自动.{0,4}试跑|动鼠标.{0,3}(?:就|会)停|按下回车提交", text
+            ):
+                raise ValueError("Mixed modes")
         for label in re.findall(
             r"(?:点击|点开|按下|启用|打开|切到|进入|找到|勾选|选中|开启|选择)\s*[“「]?([A-Za-z][A-Za-z0-9_+.-]*(?: [a-zA-Z]+)*)",
             text,
