@@ -4,75 +4,108 @@ headerImage: "/img/home-bg/5.jpg"
 useHeaderImage: true
 headerMask: "rgba(20, 29, 42, .55)"
 draft: false
-oortTopic: "rust:155119796"
-oortCategory: "rust"
-title: "Rust hashbrown · 用 HashMap 统计接口出现的次数"
-subtitle: "用 HashMap 统计接口出现的次数。用 hashbrown 写个小程序，附 Cargo 依赖版本、完整代码和 Linux ARM64 下的运行输出。"
-description: "用 HashMap 统计接口出现的次数。用 hashbrown 写个小程序，附 Cargo 依赖版本、完整代码和 Linux ARM64 下的运行输出。"
+oortTopic: "tool:11397939"
+oortCategory: "tool"
+title: "用 GoAccess 分析 Nginx 日志，哪个接口访问最多，哪一页报了 503？"
+subtitle: "用 8 条访问记录生成三份 HTML 报表，分开统计 GET 和 POST，合并分页参数，再从 5xx 请求里找出报错的页面。"
+description: "用 8 条访问记录生成三份 HTML 报表，分开统计 GET 和 POST，合并分页参数，再从 5xx 请求里找出报错的页面。"
 author: "Oort"
 date: "2026-12-21"
 slug: "rust-rust-lang-hashbrown"
 permalinkPattern: "/post/:year/:month/:day/:slug/"
-tags: ["Rust", "Cargo", "hashbrown"]
-head: [["link", {"rel": "canonical", "href": "https://www.yaooort.com/post/2026/12/21/rust-rust-lang-hashbrown/"}], ["meta", {"property": "og:image", "content": "https://www.yaooort.com/img/home-bg/5.jpg"}], ["meta", {"property": "og:type", "content": "article"}], ["meta", {"property": "og:title", "content": "Rust hashbrown · 用 HashMap 统计接口出现的次数"}], ["meta", {"property": "og:url", "content": "https://www.yaooort.com/post/2026/12/21/rust-rust-lang-hashbrown/"}], ["meta", {"property": "og:locale", "content": "zh_CN"}], ["meta", {"name": "twitter:card", "content": "summary"}], ["meta", {"name": "twitter:title", "content": "Rust hashbrown · 用 HashMap 统计接口出现的次数"}], ["meta", {"name": "twitter:description", "content": "用 HashMap 统计接口出现的次数。用 hashbrown 写个小程序，附 Cargo 依赖版本、完整代码和 Linux ARM64 下的运行输出。"}], ["meta", {"property": "og:description", "content": "用 HashMap 统计接口出现的次数。用 hashbrown 写个小程序，附 Cargo 依赖版本、完整代码和 Linux ARM64 下的运行输出。"}], ["script", {"type": "application/ld+json"}, "{\"image\": \"https://www.yaooort.com/img/home-bg/5.jpg\", \"@context\": \"https://schema.org\", \"@type\": \"BlogPosting\", \"headline\": \"Rust hashbrown · 用 HashMap 统计接口出现的次数\", \"description\": \"用 HashMap 统计接口出现的次数。用 hashbrown 写个小程序，附 Cargo 依赖版本、完整代码和 Linux ARM64 下的运行输出。\", \"inLanguage\": \"zh-CN\", \"url\": \"https://www.yaooort.com/post/2026/12/21/rust-rust-lang-hashbrown/\", \"mainEntityOfPage\": \"https://www.yaooort.com/post/2026/12/21/rust-rust-lang-hashbrown/\", \"datePublished\": \"2026-12-21\", \"dateModified\": \"2026-12-21\", \"keywords\": [\"Rust\", \"Cargo\", \"hashbrown\"], \"author\": {\"@type\": \"Person\", \"name\": \"Oort\", \"url\": \"https://www.yaooort.com/\"}}"]]
+tags: ["GoAccess", "Nginx", "日志分析", "开源工具"]
+head: [["link", {"rel": "canonical", "href": "https://www.yaooort.com/post/2026/12/21/rust-rust-lang-hashbrown/"}], ["meta", {"property": "og:image", "content": "https://www.yaooort.com/img/home-bg/5.jpg"}], ["meta", {"property": "og:type", "content": "article"}], ["meta", {"property": "og:title", "content": "用 GoAccess 分析 Nginx 日志，哪个接口访问最多，哪一页报了 503？"}], ["meta", {"property": "og:url", "content": "https://www.yaooort.com/post/2026/12/21/rust-rust-lang-hashbrown/"}], ["meta", {"property": "og:locale", "content": "zh_CN"}], ["meta", {"name": "twitter:card", "content": "summary"}], ["meta", {"name": "twitter:title", "content": "用 GoAccess 分析 Nginx 日志，哪个接口访问最多，哪一页报了 503？"}], ["meta", {"name": "twitter:description", "content": "用 8 条访问记录生成三份 HTML 报表，分开统计 GET 和 POST，合并分页参数，再从 5xx 请求里找出报错的页面。"}], ["meta", {"property": "og:description", "content": "用 8 条访问记录生成三份 HTML 报表，分开统计 GET 和 POST，合并分页参数，再从 5xx 请求里找出报错的页面。"}], ["script", {"type": "application/ld+json"}, "{\"image\": \"https://www.yaooort.com/img/home-bg/5.jpg\", \"@context\": \"https://schema.org\", \"@type\": \"BlogPosting\", \"headline\": \"用 GoAccess 分析 Nginx 日志，哪个接口访问最多，哪一页报了 503？\", \"description\": \"用 8 条访问记录生成三份 HTML 报表，分开统计 GET 和 POST，合并分页参数，再从 5xx 请求里找出报错的页面。\", \"inLanguage\": \"zh-CN\", \"url\": \"https://www.yaooort.com/post/2026/12/21/rust-rust-lang-hashbrown/\", \"mainEntityOfPage\": \"https://www.yaooort.com/post/2026/12/21/rust-rust-lang-hashbrown/\", \"datePublished\": \"2026-12-21\", \"dateModified\": \"2026-12-21\", \"keywords\": [\"GoAccess\", \"Nginx\", \"日志分析\", \"开源工具\"], \"author\": {\"@type\": \"Person\", \"name\": \"Oort\", \"url\": \"https://www.yaooort.com/\"}}"]]
 ---
 
-日志里有三条请求，两条是同一个路径，怎么把每条路径的次数分别记下来？
+同一份 Nginx 日志，第一次看，访问最多的是 `/tags`，换了个参数再看，排第一的变成了 `/posts`。到底哪个页面访问量大？
 
 <!-- more -->
 
-## 1. 新建项目并固定版本
+原因是文章列表有分页。打开第一页、第二页，日志里就多了两个地址。如果想看哪个接口最忙，这几条记录得合起来算。要是想查哪一页报错，参数又得留着。
 
-[GitHub Actions 运行记录](https://github.com/yaooort/yaooort/actions/runs/50702646333)。运行器是 4 核 Ubuntu 24.04 ARM64，示例在断网容器里运行，上限 2 核。
+用 [GoAccess](https://github.com/allinurl/goaccess) 可以直接把现有的访问日志做成网页报表。手头有一份 `access.log` 就能查，不用给网站加统计代码，也不用把日志上传给别人。
 
-实跑用的是 Debian 13 的 [hashbrown 0.14.5](https://docs.rs/hashbrown/0.14.5/) 源包，编译器为 `rustc 1.85.1 (4eb161250 2025-03-15) (built from a source tarball)`。本地装好 Rust 和 Cargo 后，可以用 crates.io 的同版本复现，先拉取依赖。
+## 1. 安装 GoAccess
 
-```bash
-cargo new --edition 2021 oort_demo
-cd oort_demo
-cargo add hashbrown@=0.14.5
-cargo fetch
-```
-
-可以先把每条请求的路径取出来，读到一个就更新一次。这样只需要保存各条路径的计数。
-
-## 2. 用 HashMap 统计接口出现的次数
-
-把 `src/main.rs` 改成下面这样。
-
-```rust
-fn main() {
-    let mut hits = hashbrown::HashMap::new();
-    for path in ["/posts", "/tags", "/posts"] {
-        let count = hits.entry(path).or_insert(0);
-        println!("{}: {} -> {}", path, *count, *count + 1);
-        *count += 1;
-    }
-    println!("/posts={} /tags={}", hits["/posts"], hits["/tags"]);
-}
-```
-
-entry 找到对应的条目，or_insert(0) 只在路径首次出现时插入 0。拿到可变引用以后再加 1。
-
-## 3. 断网运行和输出
+**macOS**
 
 ```bash
-cargo run --offline --quiet
+brew install goaccess
+```
+
+**Ubuntu 或 Debian**
+
+```bash
+sudo apt update
+sudo apt install goaccess
+```
+
+## 2. 把访问日志做成网页报表
+
+我准备了 [8 条模拟访问记录](https://github.com/yaooort/yaooort/blob/main/.github/drafts/examples/goaccess.log)，先拿这份文件试一下。找个空目录，下载后直接生成报表。
+
+```bash
+curl -fL https://raw.githubusercontent.com/yaooort/yaooort/main/.github/drafts/examples/goaccess.log -o demo-access.log
+goaccess demo-access.log --log-format=COMBINED --http-method=yes -o full.html
+```
+
+用浏览器打开当前目录下的 `full.html`，找到 **Requested URLs**，看 **Hits** 这一列。这里要看请求次数，同一个人连续刷新两次，也会算两次。
+
+| 请求方法 | 地址 | 请求次数 |
+| --- | --- | ---: |
+| GET | /tags | 3 |
+| GET | /posts?page=1 | 2 |
+| GET | /posts?page=2 | 1 |
+| POST | /posts | 1 |
+| GET | /posts | 1 |
+
+第一眼看，标签页有 3 次，文章列表首页只有 2 次。再往下看，列表第二页还有 1 次，没带页码的地址也有 1 次。
+
+## 3. 合并分页参数，看哪个接口访问最多
+
+还是这份日志，加上 `-q`，结果另存为 `summary.html`。两个文件都留着，方便来回对照。
+
+```bash
+goaccess demo-access.log --log-format=COMBINED --http-method=yes -q -o summary.html
+```
+
+| 请求方法 | 地址 | 请求次数 |
+| --- | --- | ---: |
+| GET | /posts | 4 |
+| GET | /tags | 3 |
+| POST | /posts | 1 |
+
+这里有两个参数容易漏掉。
+
+- `-q` 忽略问号后面的内容。文章列表的 3 个地址合并后，访问次数就是 2 + 1 + 1 = 4。
+- `--http-method=yes` 把请求方法也算进去。读取列表的 GET 和提交文章的 POST 各占一行，避免把发文章也算成看列表。
+
+如果网站的地址是 `/article?id=42`，想看哪篇文章最受欢迎，就要保留 `id`。反过来，像 `/article/42` 和 `/article/43` 这种写法，编号在路径里，加了 `-q` 也会分开统计。
+
+## 4. 单独查一下报错的页面
+
+前两份报表里，**Valid Requests** 都是 8，**Failed Requests** 都是 0。这里的 0 表示日志都能解析。打开 **HTTP Status Codes**，还能看到 1 次 500 和 1 次 503。
+
+哪一页出了问题？先把状态码为 5xx 的记录筛出来，这次保留分页参数。
+
+```bash
+grep -E '" 5[0-9]{2} ' demo-access.log | goaccess - --log-format=COMBINED --http-method=yes -o errors.html
+```
+
+打开 `errors.html`，请求列表里只剩下 `GET /posts?page=2` 和 `GET /tags`，各 1 次。想知道哪个地址对应 503，直接查原始记录。
+
+```bash
+grep '" 503 ' demo-access.log
 ```
 
 ```text
-/posts: 0 -> 1
-/tags: 0 -> 1
-/posts: 1 -> 2
-/posts=2 /tags=1
+192.0.2.3 - - [21/Dec/2026:08:00:03 +0800] "GET /posts?page=2 HTTP/1.1" 503 120 "-" "Demo"
 ```
 
-这次运行的退出码是 0。
+这下就能拿着时间和第二页的地址去查应用日志了。如果只看合并后的报表，最多知道文章列表出过错，具体哪一页就看不出来了。
 
-第二次遇到 /posts 时，or_insert(0) 返回的是已有的计数。它不会把上一次的结果清零。
-
-项目地址 [rust-lang/hashbrown](https://github.com/rust-lang/hashbrown)
+换成自己的日志时，先确认 Nginx 用的是 [COMBINED 格式](https://goaccess.io/man)。如果改过日志字段，先对一下解析成功的条数。报表里会有访问 IP 和请求参数，自己在本地打开就好。
 
 ---
 
-> **广告 · 自家服务**　给脚本接大模型时，可以用我的 <a href="https://demuxhub.com/" rel="sponsored nofollow noopener" target="_blank">DemuxHUB 大模型 API 中转站</a>。支持 OpenAI 兼容接口。
+> **广告 · 自家服务**　想给自己的工具接入大模型，可以用我的 <a href="https://demuxhub.com/" rel="sponsored nofollow noopener" target="_blank">DemuxHUB 大模型 API 中转站</a>。支持 OpenAI 兼容接口。
