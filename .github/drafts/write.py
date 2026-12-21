@@ -125,7 +125,7 @@ def model_copy(facts, excerpt, retry=""):
                     )
                     or len(set(steps)) != len(steps)
                 ):
-                    raise ValueError("Thin article")
+                    raise ValueError("Step format")
                 answer["steps"] = [step.replace("`", "").replace("；", "。").strip() for step in steps]
                 answer["method"] = "".join(answer["steps"])
             for k in ("title", "summary", "lead", "purpose", "method", "limits"):
@@ -158,7 +158,9 @@ def model_copy(facts, excerpt, retry=""):
             # Only disclose fixed validator codes, never log any part of the provider response.
             reasons = {
                 "Expected Chinese prose": "中文段落",
-                "Thin article": "缺少具体步骤或结果解读",
+                "Thin article": "正文过短，补足每一步的具体操作和结果解读，至少写满 350 个汉字",
+                "Short section": "三节太短或有重复，请在用途和核对部分各写完整一段",
+                "Step format": "steps 必须是四个不同的中文字符串组成的数组，每步至少 40 字",
                 "Off-topic copy": "偏离使用场景或包含后台说明",
                 "Expected plain text": "正文格式",
                 "Unverified parameter count": "参数量",
@@ -395,9 +397,12 @@ def write(folder, day):
                 continue
             raise ValueError("Evidence missing")
         copy, result = model_copy(facts, readme if kind == "tool" else "")
-        if not copy and os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("OPENAI_API_KEY"):
-            print("Retry", kind, result)
-            copy, result = model_copy(facts, readme if kind == "tool" else "", retry=result)
+        if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("OPENAI_API_KEY"):
+            for attempt in range(2):
+                if copy or (attempt and "内容校验" not in result):
+                    break
+                print("Retry", kind, result)
+                copy, result = model_copy(facts, readme if kind == "tool" else "", retry=result)
         mode = "model" if copy else "basic"
         if not copy:
             if current["modes"].get(kind) == "model":

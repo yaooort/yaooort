@@ -29,7 +29,7 @@
 | `check_only` | 只采集和验证操作，跳过模型和站点构建。 |
 | `verify_examples` | 增加独立的检查任务，逐一安装和试跑全部收录示例。当天已有文章时单独勾选即可只检查示例。 |
 
-[仓库变量](https://github.com/yaooort/yaooort/settings/variables/actions) `OORT_PUBLISH` 设为 `off` 可暂停发布。删除该变量恢复定时发布。需要停掉采集时可停用工作流。模型步骤只读取 `OPENAI_BASE_URL`、`OPENAI_MODEL` 和 [Actions Secret](https://github.com/yaooort/yaooort/settings/secrets/actions) `OPENAI_API_KEY`。接口使用 HTTPS，拒绝重定向，校验未通过时会重试一次。不要把密钥写进源码或普通变量。
+[仓库变量](https://github.com/yaooort/yaooort/settings/variables/actions) `OORT_PUBLISH` 设为 `off` 可暂停发布。删除该变量恢复定时发布。需要停掉采集时可停用工作流。模型步骤只读取 `OPENAI_BASE_URL`、`OPENAI_MODEL` 和 [Actions Secret](https://github.com/yaooort/yaooort/settings/secrets/actions) `OPENAI_API_KEY`。接口使用 HTTPS，拒绝重定向，内容校验未通过时最多重试两次。不要把密钥写进源码或普通变量。
 
 ## 上线
 

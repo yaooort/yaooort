@@ -16,7 +16,7 @@ PRODUCTS = {
     "n4ze3m/page-assist": "Page Assist",
     "Mintplex-Labs/anything-llm": "AnythingLLM",
     "CherryHQ/cherry-studio": "Cherry Studio",
-    "jan-hq/jan": "Jan",
+    "janhq/jan": "Jan",
     "labring/FastGPT": "FastGPT",
     "danny-avila/LibreChat": "LibreChat",
     "onyx-dot-app/onyx": "Onyx",
@@ -26,7 +26,7 @@ PRODUCTS = {
     "immich-app/immich": "Immich",
     "Comfy-Org/ComfyUI": "ComfyUI",
     "openai/whisper": "Whisper",
-    "buzzcaptions/buzz": "Buzz",
+    "chidiwilliams/buzz": "Buzz",
     "cjpais/Handy": "Handy",
     "docling-project/docling": "Docling",
     "microsoft/markitdown": "MarkItDown",
@@ -263,7 +263,7 @@ def guides(radar, rows):
             (len(terms.intersection(re.findall(r"[a-z]{4,}", line.lower()))), i)
             for i, line in enumerate(paragraphs)
         ]
-        best = [i for score, i in sorted(relevance, key=lambda x: -x[0]) if score and i >= 7][:3]
+        best = [i for score, i in sorted(relevance, key=lambda x: -x[0]) if score >= 2 and i >= 7][:3]
         context = [line for i, line in enumerate(paragraphs) if i < 7 or i in best]
         app["guide"] = "\n".join(context)[:1900]
         if len(app["guide"]) < 240:
