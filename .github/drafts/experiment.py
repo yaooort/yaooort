@@ -4,6 +4,8 @@ import json
 import os
 import platform
 import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from recipes import DEMOS
@@ -127,7 +129,24 @@ def run(data):
         data["issues"].append("开源工具示例均未通过输出检查，保留其他草稿")
 
 
-if __name__ == "__main__":
+def verify_all():
+    def test(name):
+        try:
+            probe(name)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            print("Failed", name, type(exc).__name__, flush=True)
+            return name
+        print("Verified", name, flush=True)
+
+    with ThreadPoolExecutor(2) as pool:
+        failed = [name for name in pool.map(test, DEMOS) if name]
+    if failed:
+        raise RuntimeError("Update examples: " + ", ".join(failed))
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--verify-all"]:
+    verify_all()
+elif __name__ == "__main__":
     target = Path(os.environ["WEEK_DIR"]).parent / "input.json"
     data, _ = json.loads(target.read_text())
     run(data)

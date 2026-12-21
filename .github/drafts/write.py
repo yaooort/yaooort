@@ -38,7 +38,7 @@ PARAM_COUNT = re.compile(
 )
 
 
-def model_copy(facts, excerpt):
+def model_copy(facts, excerpt, retry=""):
     base, model, key = (
         os.getenv(k, "").strip() for k in ("OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY")
     )
@@ -60,6 +60,12 @@ def model_copy(facts, excerpt):
         blocks = layout(facts)
         headings = [title for title, _ in blocks]
         prompt = STYLE + brief(facts)
+        if retry:
+            prompt += (
+                "\n上一次未通过校验，原因是"
+                + retry
+                + "。重新独立撰写。逐项检查 JSON 字段名，每个解释段补充实例中的关键操作和核对细节，不要自行添加任何数字或网址。"
+            )
         material = re.sub(r"\(https://[^)]+\)", "", "\n\n".join(text for _, text in blocks))
         evidence = {"name": facts["name"], "materials": material}
         if facts.get("story") == "app":
@@ -163,6 +169,7 @@ def model_copy(facts, excerpt):
                 "lead",
                 "purpose",
                 "method",
+                "steps",
                 "limits",
             ):
                 label = "缺少 " + exc.args[0]
@@ -386,7 +393,7 @@ def write(folder, day):
         copy, result = model_copy(facts, readme if kind == "tool" else "")
         if not copy and os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("OPENAI_API_KEY"):
             print("Retry", kind, result)
-            copy, result = model_copy(facts, readme if kind == "tool" else "")
+            copy, result = model_copy(facts, readme if kind == "tool" else "", retry=result)
         mode = "model" if copy else "basic"
         if not copy:
             if current["modes"].get(kind) == "model":

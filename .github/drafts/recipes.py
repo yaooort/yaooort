@@ -38,7 +38,7 @@ DEMOS = {
             "tesseract order.png stdout -l eng --psm 7 -c tessedit_char_whitelist=0123456789",
             "2048",
         ),
-        "样图由 convert 生成，之后可换成自己裁好的单行截图。psm 7 按单行识别。白名单限制输出字符，图片里还有日期和金额时要先裁掉它们。",
+        "样图由 convert 生成，之后可换成自己裁好的单行截图。psm 7 按单行识别。白名单只保留 0 到 9 这十个数字，图片里还有日期和金额时要先裁掉它们。",
         True,
     ),
     "ocrmypdf/OCRmyPDF": Demo(
@@ -51,8 +51,8 @@ DEMOS = {
             "ocrmypdf -l eng --output-type pdf --sidecar order.txt scan.pdf searchable.pdf\ncat order.txt",
             "ORDER 2048",
         ),
-        ("直接从生成的 PDF 提取单号", "pdftotext searchable.pdf -", "ORDER 2048"),
-        "img2pdf 把订单样图做成扫描件。保留 scan.pdf 原件，文字层可以在 PDF 阅读器中搜索。对比文本文件和新 PDF，核对单号仍需对照原图。",
+        ("直接从新 PDF 里搜索单号", "pdftotext searchable.pdf - | grep -n 2048", "1:ORDER 2048"),
+        "img2pdf 把订单样图做成扫描件。保留 scan.pdf 原件，文字层可以在 PDF 阅读器中搜索。第二次搜索显示的 1 是文本行号。核对单号仍需对照原图。",
         True,
     ),
     "jbarlow83/img2pdf": Demo(

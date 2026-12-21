@@ -12,6 +12,10 @@ on:
         description: 今天已有文章时也预览新选题，不发布、不计入去重历史
         type: boolean
         default: false
+      verify_examples:
+        description: 额外逐个试跑所有收录的开源软件示例
+        type: boolean
+        default: false
   schedule:
     # Asia/Shanghai 08:17, 12:17 and 18:17. Later attempts skip an existing pair.
     - cron: '17 0,4,10 * * *'
@@ -27,6 +31,20 @@ env:
   FRESH_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.fresh_preview }}
 
 jobs:
+  verify-examples:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_examples && github.ref == 'refs/heads/main' && github.repository == 'yaooort/yaooort'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/drafts
+      - name: 验证所有实操示例，列出需要更新的工具
+        run: python3 .github/drafts/experiment.py --verify-all
+
   research:
     if: github.ref == 'refs/heads/main' && github.repository == 'yaooort/yaooort'
     runs-on: ubuntu-24.04-arm

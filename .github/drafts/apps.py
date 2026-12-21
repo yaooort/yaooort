@@ -193,6 +193,20 @@ def live_release(radar, row):
     )
     if len(release) < 70 or not topical.search(release[:3000]):
         return
+    # Give the writer one current change to demonstrate, without a changelog to paraphrase.
+    features = [
+        line
+        for line in release.splitlines()
+        if len(line) >= 45
+        and topical.search(line)
+        and not EXCLUDE.search(line)
+        and not re.search(r"\b(?:sdk|API|dependencies|vulnerability|cli|fixes|bump|tests)\b", line, re.I)
+    ]
+    if not features:
+        return
+    feature = max(
+        features, key=lambda line: (bool(END_USER.search(line)), "add" in line.lower(), min(260, len(line)))
+    )
     name = PRODUCTS.get(repo, repo.split("/")[-1])
     score = rank + (21 - age) * 0.85 + min(4, len(release) / 400)
     return score, {
@@ -203,7 +217,7 @@ def live_release(radar, row):
         "stamp": stamp,
         "tag": raw["tag_name"],
         "checked": radar.day,
-        "release": release[:3000],
+        "release": feature,
         "description": (r.get("description") or "")[:320],
     }
 
@@ -219,7 +233,33 @@ def select(radar, rows):
         guide = clean_copy(base64.b64decode(data["content"]).decode("utf-8", "replace"))
         if len(guide) < 250:
             continue
-        app["guide"] = guide[:4300]
+        terms = set(re.findall(r"[a-z]{4,}", app["release"].lower())) - {
+            "with",
+            "from",
+            "this",
+            "your",
+            "that",
+            "have",
+            "they",
+            "when",
+            "will",
+            "more",
+            "added",
+            "into",
+            "also",
+            "their",
+        }
+        paragraphs = guide.splitlines()
+        matches = {
+            i
+            for i, line in enumerate(paragraphs)
+            if terms.intersection(re.findall(r"[a-z]{4,}", line.lower()))
+        }
+        # Retain adjacent instructions instead of pulling in unrelated later features.
+        context = [line for i, line in enumerate(paragraphs) if i < 6 or {i - 1, i, i + 1} & matches]
+        app["guide"] = "\n".join(context)[:3200]
+        if len(app["guide"]) < 240:
+            continue
         return app
 
 
