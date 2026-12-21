@@ -327,6 +327,39 @@ class Daily(unittest.TestCase):
             self.assertIn("local OCR", result["release"])
             self.assertNotIn("GPU", result["release"])
 
+    def test_only_linked_feature_and_verified_buttons(self):
+        radar = sources.Radar(DAY)
+        app = {
+            "story": "app",
+            "name": "Sample",
+            "repo": "org/sample",
+            "refs": ["33", "34"],
+            "release": "read text from screen using OCR on a focused window for dictation context",
+        }
+        raw = "Hold down the shortcut to dictate.\n" * 7 + "Click Capture window to capture the full screen."
+        with patch.object(
+            radar,
+            "get",
+            side_effect=[
+                {"number": 33, "merged_at": DAY, "body": "Enable the OCR feature in Labs, off by default."},
+                {"number": 34, "merged_at": None, "body": "Click Capture window to select the screen."},
+            ],
+        ):
+            app["guide"] = apps.usage(radar, app, raw)
+        self.assertEqual(app["references"], ["33"])
+        self.assertIn("Labs", app["guide"])
+        self.assertNotIn("Capture window", app["guide"])
+        with self.assertRaisesRegex(ValueError, "Unknown control"):
+            practical.check_depth(
+                {
+                    "title": "屏幕听写",
+                    "summary": "从屏幕获取上下文",
+                    "lead": "使用听写。",
+                    "sections": [["标题", "点击 Capture window 按钮。"]],
+                },
+                app,
+            )
+
     def test_guide_fallback_only_after_reviewed_catalog_is_exhausted(self):
         guides = [{"id": f"ai:app-{i}", "story": "app", "repo": f"org/notes{i}"} for i in (5, 9)]
         with patch.object(apps, "guides", return_value=iter(guides)):

@@ -161,6 +161,7 @@ def model_copy(facts, excerpt, retry=""):
                 "Thin article": "正文过短，补足每一步的具体操作和结果解读，至少写满 350 个汉字",
                 "Short section": "三节太短或有重复，请在用途和核对部分各写完整一段",
                 "Step format": "steps 必须是四个不同的中文字符串组成的数组，每步至少 40 字",
+                "Unknown control": "提到了原文没有的操作入口，只保留资料可核对的实际步骤",
                 "Off-topic copy": "偏离使用场景或包含后台说明",
                 "Expected plain text": "正文格式",
                 "Unverified parameter count": "参数量",

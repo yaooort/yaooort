@@ -13,6 +13,7 @@ API = "https://api.github.com"
 TRENDING = "https://github.com/trending?since=daily"
 # Seed projects also compete with newly discovered applications. No code is run from this list.
 PRODUCTS = {
+    "anomalyco/hex": "Hex",
     "n4ze3m/page-assist": "Page Assist",
     "Mintplex-Labs/anything-llm": "AnythingLLM",
     "CherryHQ/cherry-studio": "Cherry Studio",
@@ -227,6 +228,9 @@ def live_release(radar, row):
             min(260, len(line)),
         ),
     )
+    # Only follow change references on the selected feature's own release line.
+    raw_line = next((line for line in raw["body"].splitlines() if feature in clean_copy(line)), "")
+    refs = re.findall(r"(?:#|/pull/)(\d{1,9})\b", raw_line)
     name = PRODUCTS.get(repo, repo.split("/")[-1])
     score = rank + (21 - age) * 0.85 + min(4, len(release) / 400)
     return score, {
@@ -237,9 +241,55 @@ def live_release(radar, row):
         "stamp": stamp,
         "tag": raw["tag_name"],
         "checked": radar.day,
-        "release": feature,
+        "release": re.sub(r"\s*\([\d, ]+$", "", feature),
+        "refs": list(dict.fromkeys(refs))[:2],
         "description": (r.get("description") or "")[:320],
     }
+
+
+def usage(radar, app, guide):
+    """Retain the quick start and the selected feature, without neighboring shortcut lists."""
+    ignore = set(
+        (
+            "with from this your that have they when will more added into also their support after user users "
+            "using local default macos windows linux version model feature update enabled available "
+            "time once window screen text read device everything download the and use for one can not has are how"
+        ).split()
+    )
+    terms = set(re.findall(r"[a-z]{3,}", app["release"].lower())) - ignore
+    context = guide.splitlines()[:7]
+    for line in guide.splitlines()[7:]:
+        overlap = terms.intersection(re.findall(r"[a-z]{3,}", line.lower()))
+        if len(overlap) >= 2 and len(context) < 10:
+            context.append(line)
+    # Source usage constraints from the same merged feature, not arbitrary issue comments.
+    repo = app["repo"]
+    supporting = []
+    references = []
+    for pr in app.pop("refs", []):
+        data = radar.get("功能说明 " + repo + " " + pr, f"{API}/repos/{repo}/pulls/{pr}")
+        if not data or not data.get("merged_at") or str(data.get("number")) != pr:
+            continue
+        choices = []
+        for line in clean_copy(data.get("body") or "").splitlines():
+            if len(line) > 255 or re.search(
+                r"previously|showed no|caused|::|[{}]|\.rs\b|/src/|\b(?:api|tests?|commit|diff|cfg|build|branch|vm|command)\b",
+                line,
+                re.I,
+            ):
+                continue
+            if not re.search(
+                r"\b(?:require\w*|supported|unsupported|default|permission|feed\w*|install\w*|fails|enable\w*|select|click|open|import|export|settings|choose)\b|权限|开启|默认|支持",
+                line,
+                re.I,
+            ):
+                continue
+            choices.append(line)
+        if choices:
+            references.append(pr)
+            supporting.extend(choices[:5])
+    app["references"] = references
+    return "\n".join(context)[:1500] + "\n" + "\n".join(supporting)[:1150]
 
 
 def guides(radar, rows):
@@ -253,19 +303,7 @@ def guides(radar, rows):
         guide = clean_copy(base64.b64decode(data["content"]).decode("utf-8", "replace"))
         if len(guide) < 250:
             continue
-        # Keep the quick start and at most a few passages about this one feature.
-        terms = set(re.findall(r"[a-z]{4,}", app["release"].lower())) - set(
-            "with from this your that have they when will more added into also their support after user users "
-            "using local default macos windows linux version model feature update enabled available".split()
-        )
-        paragraphs = guide.splitlines()
-        relevance = [
-            (len(terms.intersection(re.findall(r"[a-z]{4,}", line.lower()))), i)
-            for i, line in enumerate(paragraphs)
-        ]
-        best = [i for score, i in sorted(relevance, key=lambda x: -x[0]) if score >= 2 and i >= 7][:3]
-        context = [line for i, line in enumerate(paragraphs) if i < 7 or i in best]
-        app["guide"] = "\n".join(context)[:1900]
+        app["guide"] = usage(radar, app, guide)
         if len(app["guide"]) < 240:
             continue
         yield app
@@ -288,11 +326,13 @@ def sections(f):
     if not REPO.fullmatch(f["repo"]) or not TAG.fullmatch(f["tag"]):
         raise ValueError("Invalid source")
     url = "https://github.com/" + f["repo"]
+    links = [f"[使用说明]({url}/tree/{f['tag']}#readme)"]
+    links.extend(f"[功能说明 {pr}]({url}/pull/{pr})" for pr in f.get("references", []) if pr.isdigit())
     return [
         (
             "能帮你省下哪一步",
             f"[{f['name']} {f['tag']}]({url}/releases/tag/{f['tag']}) 发布于 {f['stamp']}。",
         ),
-        ("跟着做一遍", f"[打开这个版本的使用说明]({url}/tree/{f['tag']}#readme)"),
+        ("跟着做一遍", " · ".join(links)),
         ("怎样核对结果", ""),
     ]
