@@ -1,0 +1,1 @@
+const t=JSON.parse('{"key":"v-054f3924","path":"/tags/ai-%E5%B7%A5%E5%85%B7/","title":"AI \u5DE5\u5177 | Tags","lang":"zh-CN","frontmatter":{"title":"AI \u5DE5\u5177 | Tags","layout":"Tags","blog":{"type":"category","name":"AI \u5DE5\u5177","key":"tag"}},"excerpt":"","headers":[],"git":{},"filePathRelative":null}');export{t as data};

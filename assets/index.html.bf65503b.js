@@ -1,0 +1,1 @@
+const t=JSON.parse('{"key":"v-bcf74952","path":"/tags/%E5%BC%80%E6%BA%90%E5%B7%A5%E5%85%B7/","title":"\u5F00\u6E90\u5DE5\u5177 | Tags","lang":"zh-CN","frontmatter":{"title":"\u5F00\u6E90\u5DE5\u5177 | Tags","layout":"Tags","blog":{"type":"category","name":"\u5F00\u6E90\u5DE5\u5177","key":"tag"}},"excerpt":"","headers":[],"git":{},"filePathRelative":null}');export{t as data};

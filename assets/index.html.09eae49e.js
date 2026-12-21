@@ -1,0 +1,1 @@
+const a=JSON.parse('{"key":"v-a06f6d68","path":"/tags/ollama/","title":"Ollama | Tags","lang":"zh-CN","frontmatter":{"title":"Ollama | Tags","layout":"Tags","blog":{"type":"category","name":"Ollama","key":"tag"}},"excerpt":"","headers":[],"git":{},"filePathRelative":null}');export{a as data};
