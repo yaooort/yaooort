@@ -11,9 +11,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import ai
 import qwen4
-import rustlib
 from collect import FIRST
-from practical import ANARLOG, REVISION, STYLE, brief, current_version, layout
+from practical import REVISION, STYLE, brief, check_depth, current_version, layout
+from recipes import DEMOS
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -62,18 +62,14 @@ def model_copy(facts, excerpt):
         prompt = STYLE + brief(facts)
         material = re.sub(r"\(https://[^)]+\)", "", "\n\n".join(text for _, text in blocks))
         evidence = {"name": facts["name"], "materials": material}
-        if facts.get("story") == "release":
-            prompt = ai.RELEASE_PROMPT
-            evidence = {"name": facts["name"], "published": facts["stamp"], "changes": facts["notes"]}
-            material = json.dumps(evidence, ensure_ascii=False)
-        if facts["name"] == ANARLOG:
-            excerpt = "Rust / GPUI。SQLite 的查询条件只有标题或 ID。week-18 是同名周会中较新的一场。"
-        if "machines" in facts or "observations" in facts:
+        if facts.get("story") == "app":
+            evidence = {k: facts[k] for k in ("name", "tag", "stamp", "description", "release", "guide")}
+        elif "trial" in facts:
+            demo = DEMOS[facts["name"]]
+            evidence.update(name=demo.product, task=demo.task, notes=demo.notes, headings=headings)
+        elif "machines" in facts or "observations" in facts:
             evidence["materials"] = re.sub(r"```bash.*?```", "", material, flags=re.DOTALL)
-        if facts.get("name") == "casey/just":
-            excerpt = "Rust 命令运行器。当前目录已有 justfile，会自动发现它。"
-        if excerpt:
-            evidence["readme"] = excerpt[:700]
+        material = json.dumps(evidence, ensure_ascii=False)
         data = {
             "model": model,
             "messages": [
@@ -112,87 +108,48 @@ def model_copy(facts, excerpt):
             raise ValueError("Unexpected answer")
         answer = json.loads(text)
         try:
-            if facts.get("story") == "release":
-                headings = ai.translated(answer, facts)
-            if isinstance(answer, dict) and not answer.get("summary") and answer.get("lead"):
-                answer["summary"] = answer["lead"]
+            if facts.get("story") == "app":
+                steps = answer.pop("steps")
+                if (
+                    not isinstance(steps, list)
+                    or not 3 <= len(steps) <= 5
+                    or not all(
+                        isinstance(step, str) and len(step.strip()) >= 16 and re.search(r"[一-鿿]", step)
+                        for step in steps
+                    )
+                    or len(set(steps)) != len(steps)
+                ):
+                    raise ValueError("Thin article")
+                answer["steps"] = [step.replace("`", "").replace("；", "。").strip() for step in steps]
+                answer["method"] = "".join(answer["steps"])
             for k in ("title", "summary", "lead", "purpose", "method", "limits"):
-                if k in ("purpose", "method", "limits"):
-                    answer.setdefault(k, "")
                 if not isinstance(answer[k], str):
                     raise TypeError("Expected text")
                 answer[k] = answer[k].replace("`", "").replace("；", "。").strip()
-            if "？" in answer["lead"]:
-                answer["lead"] = answer["lead"].split("？", 1)[0] + "？"
             if facts.get("story") in ("compare", "gguf"):
                 answer["title"], answer["summary"], _ = ai.metadata(facts)
             if facts.get("story") == "compare":
                 answer["lead"] = ai.opening(facts)
-            if facts.get("name") == "casey/just":
-                answer["title"] = "Linux 下用 just 管理常用命令，统计日志行数、查错误"
-                answer["summary"] = (
-                    "在 Debian ARM64 安装 just，用一个 justfile 保存两条日志处理命令。列出任务、查看实际命令，区分标准输出和命令回显。"
-                )
-                answer["lead"] = "经常敲的几条命令，隔一段时间就忘了参数，能不能在项目里给它们起个短名字？"
-                answer["limits"] = (
-                    "错误前面的 2 是 grep 标出来的 app.log 行号，打开日志第二行就能找到这条记录。"
-                )
-                if re.search("hundreds|thousands|Makefile", answer["purpose"], re.IGNORECASE):
-                    answer["purpose"] = "把 justfile 跟项目放在一起，换台机器也能查到常用命令。"
-            if facts.get("crate"):
-                task = rustlib.program(facts["crate"], facts.get("method"))[0]
-                answer["title"] = f"Rust {facts['crate']} · {task}"
-                answer["summary"] = (
-                    f"{task}。用 {facts['crate']} 写个小程序，附 Cargo 依赖版本、完整代码和 Linux ARM64 下的运行输出。"
-                )
-            if facts.get("crate") == "hashbrown":
-                answer["lead"] = "日志里有三条请求，两条是同一个路径，怎么把每条路径的次数分别记下来？"
-                answer["limits"] = (
-                    "第二次遇到 /posts 时，or_insert(0) 返回的是已有的计数。它不会把上一次的结果清零。"
-                )
-                if "entry" in answer["method"] or "桶" in answer["method"]:
-                    answer["method"] = (
-                        "entry 找到对应的条目，or_insert(0) 只在路径首次出现时插入 0。拿到可变引用以后再加 1。"
-                    )
-                answer["purpose"] = (
-                    "可以先把每条请求的路径取出来，读到一个就更新一次。这样只需要保存各条路径的计数。"
-                )
-            if facts.get("story") and not all(answer.get(k) for k in ("purpose", "method", "limits")):
-                raise ValueError("Expected Chinese prose")
+            if "trial" in facts:
+                demo = DEMOS[facts["name"]]
+                answer["title"] = f"用 {demo.product} {demo.task}"
             if facts.get("id") == qwen4.TOPIC:
                 answer["title"], answer["summary"] = qwen4.metadata(facts)
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
             if len(answer["lead"]) < 10 or not re.search(r"[。！？][”’]?$", answer["lead"]):
                 raise ValueError("Expected Chinese prose")
-            if facts.get("story") == "compare":
-                # Drop unverifiable supplemental prose without weakening the number checks on retained text.
-                for section in answer["sections"]:
-                    try:
-                        validate(
-                            {**answer, "sections": [section, ["对照", ""]]},
-                            {"name": facts["name"]},
-                            material + " " + str(ai.metadata(facts)[:2]),
-                        )
-                    except ValueError:
-                        section[1] = ""
-                if not any(row[1] for row in answer["sections"]):
-                    raise ValueError("Expected Chinese prose")
+            check_depth(answer, facts)
             validate(
                 answer,
                 {"name": facts["name"]},
-                material
-                + "\n"
-                + " ".join(headings)
-                + brief(facts)
-                + "\n"
-                + excerpt[:700]
-                + ("\n" + str(ai.metadata(facts)[:2]) if facts.get("story") else ""),
+                material + " ".join(headings) + (str(ai.metadata(facts)[:2]) if facts.get("story") else ""),
             )
         except (KeyError, ValueError, TypeError) as exc:
             # Only disclose fixed validator codes, never log any part of the provider response.
             reasons = {
                 "Expected Chinese prose": "中文段落",
-                "Incomplete translation": "具体改动和技术词",
+                "Thin article": "缺少具体步骤或结果解读",
+                "Off-topic copy": "偏离使用场景或包含后台说明",
                 "Expected plain text": "正文格式",
                 "Unverified parameter count": "参数量",
                 "Unverified number": "数字来源",
@@ -273,7 +230,7 @@ def validate(answer, facts, excerpt):
 
 def base_copy(facts):
     name = prose(facts["name"])
-    kind = "配置、价格及本地推理跑分" if facts["id"].startswith("ai:") else "安装及使用示例"
+    kind = "使用方法和结果核对" if facts["id"].startswith("ai:") else "安装及使用示例"
     return {
         "title": name + " " + kind,
         "summary": name + " " + kind,
@@ -289,29 +246,20 @@ def render(day, kind, f, copy, mode):
     slug = kind + "-" + re.sub("[^a-z0-9-]+", "-", slug).strip("-")
     url = f"https://www.yaooort.com/post/{day.replace('-', '/')}/{slug}/"
     title, description = prose(copy["title"]), prose(copy["summary"])
-    if kind == "rust":
-        project = "Anarlog" if f["name"] == ANARLOG else f["name"].split("/")[-1]
-        tags = ["Rust", "命令行", project]
-        if f.get("crate"):
-            project = f["crate"]
-            tags = ["Rust", "Cargo", project]
-        if project.lower() not in title.lower():
-            title = f"{project} CLI · {title}"
-        if project.lower() not in description.lower() and not f.get("crate"):
-            description = f"{project} 命令行实跑。{description}"
+    if kind == "tool":
+        demo = DEMOS[f["name"]]
+        tags = ["开源软件", demo.product, "AI 工具" if demo.ai else "实用工具"]
+        if demo.product.lower() not in description.lower():
+            description = f"{demo.product} 使用示例。{description}"
     else:
         tags = ["本地 AI", "Mac", "llama.cpp"] if "machines" in f else ["本地 AI", "硬件"]
         if f.get("story"):
             default, desc, tags = ai.metadata(f)
-            if f["story"] == "release":
-                if f["name"] not in title:
+            if f["story"] == "app":
+                if f["name"].lower() not in title.lower():
                     title = f["name"] + " · " + title
-                if f["name"] not in description:
-                    description = (
-                        f["name"] + " 更新了这些用法。" + description
-                        if not description.lower().startswith(f["repo"].split("/")[-1].lower())
-                        else description
-                    )
+                if f["name"].lower() not in description.lower():
+                    description = f["name"] + " 使用方法。" + description
             else:
                 title, description = default, desc
         if "observations" in f:
@@ -364,11 +312,11 @@ def render(day, kind, f, copy, mode):
         ],
     }
     rows = [f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in metadata.items()]
-    status = "第三方公开跑分" if kind == "ai" else "GitHub Actions 实跑 · 模拟输入"
-    if f.get("story") == "release":
-        status = "官方更新记录"
-    if f.get("story") == "gguf":
-        status = "模型文件清单"
+    status = (
+        "开源软件使用示例"
+        if kind == "tool"
+        else {"app": "官方使用说明", "gguf": "模型文件清单"}.get(f.get("story"), "第三方公开跑分")
+    )
     body = [
         "---",
         *rows,
@@ -385,18 +333,15 @@ def render(day, kind, f, copy, mode):
     ):
         if not block and not paragraph:
             continue
-        if f.get("story") == "release" and paragraph:
-            body.extend(["", f"## {n}. {prose(article_heading)}", "", prose(paragraph), "", block])
-            continue
         body.extend(["", f"## {n}. {heading}"])
         if block:
             body.extend(["", block])
-        if paragraph:
+        if f.get("story") == "app" and n == 2 and copy.get("steps"):
+            for i, step in enumerate(copy["steps"], 1):
+                body.extend(["", f"{i}. {prose(step)}"])
+        elif paragraph:
             body.extend(["", prose(paragraph)])
-    if kind == "rust":
-        repo = link(f["url"], {"github.com"})
-        body.extend(["", f"项目地址 [{prose(f['name'])}]({repo})"])
-    intro = "不想在本地常驻模型，" if kind == "ai" else "给脚本接大模型时，"
+    intro = "不想在本地常驻模型，" if kind == "ai" else "想在自己的工具里使用大模型，"
     body.extend(
         [
             "",
@@ -422,7 +367,7 @@ def write(folder, day):
     current["files"] = prior.get("files", {})
     current["revisions"] = prior.get("revisions", {})
     summary = [
-        f"# AI 和 Rust · {day}",
+        f"# AI 应用和开源工具 · {day}",
         "",
         "已先保存草稿，发布状态见后续步骤。",
         "",
@@ -434,14 +379,14 @@ def write(folder, day):
         if current_version(current, kind) and facts["id"] == prior["subjects"][kind]["id"]:
             summary.append(f"- {facts['name']} 已有本版模型稿，跳过重写。")
             continue
-        if (kind == "rust" and "trial" not in facts) or (kind == "ai" and facts.get("checked") != day):
+        if (kind == "tool" and "trial" not in facts) or (kind == "ai" and facts.get("checked") != day):
             if kind in current["files"]:
                 continue
             raise ValueError("Evidence missing")
-        copy, result = model_copy(facts, readme if kind == "rust" else "")
+        copy, result = model_copy(facts, readme if kind == "tool" else "")
         if not copy and os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("OPENAI_API_KEY"):
             print("Retry", kind, result)
-            copy, result = model_copy(facts, readme if kind == "rust" else "")
+            copy, result = model_copy(facts, readme if kind == "tool" else "")
         mode = "model" if copy else "basic"
         if not copy:
             if current["modes"].get(kind) == "model":

@@ -186,7 +186,7 @@ class Radar:
         value = None
         try:
             req = Request(url, headers={"User-Agent": "OortBlog/1.0 (+https://github.com/yaooort/yaooort)"})
-            if url.startswith("https://api.github.com/repos/") and os.getenv("GH_TOKEN"):
+            if url.startswith("https://api.github.com/") and os.getenv("GH_TOKEN"):
                 req.add_unredirected_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
             with urlopen(req, timeout=12) as resp:
                 raw = resp.read(4_000_001)

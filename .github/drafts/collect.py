@@ -1,6 +1,5 @@
 """Collect public evidence. Only this step receives the read-only GitHub token."""
 
-import concurrent.futures
 import html
 import io
 import json
@@ -8,20 +7,18 @@ import os
 import re
 import time
 import zipfile
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 import ai
+import apps
 import qwen4
-import rustlib
-from experiment import ANARLOG, PACKAGES
 from sources import Radar
 
 REPO = "yaooort/yaooort"
 API = "https://api.github.com"
-TRENDING = "https://github.com/trending/rust?since=daily"
 SEARCH = "https://hn.algolia.com/api/v1/search_by_date?"
 FIRST = date(2026, 12, 20)
 SUBJECT = re.compile(r"[\w.-]+/[\w.-]+", re.ASCII)
@@ -84,7 +81,7 @@ def restore(folder):
             raise ValueError("Unexpected archive layout")
         for path in archive.namelist():
             if path == "index.json" or re.fullmatch(
-                r"20[0-9]{2}-[0-9]{2}-[0-9]{2}/(?:rust|ai)-[a-z0-9_.-]+\.md", path
+                r"20[0-9]{2}-[0-9]{2}-[0-9]{2}/(?:rust|ai|tool)-[a-z0-9_.-]+\.md", path
             ):
                 dest = folder / path
                 dest.parent.mkdir(exist_ok=True)
@@ -113,121 +110,6 @@ def trending(source):
     return result
 
 
-def covered(articles, aliases):
-    return any(re.search(r"(?<!\w)" + re.escape(s.lower()) + r"(?![a-z0-9])", articles) for s in aliases)
-
-
-def rust(day, history, used, articles, radar=None):
-    raw = optional(TRENDING, binary=True, accept="text/html") or b""
-    daily = trending(raw.decode("utf-8", "replace"))
-    recent = day - timedelta(days=7)
-    query = f"language:Rust archived:false fork:false stars:>100 pushed:>={recent}"
-    url = API + "/search/repositories?" + urlencode({"q": query, "sort": "stars", "per_page": 40})
-    pool = (optional(url) or {}).get("items", [])
-    repos = {r["full_name"]: r for r in pool}
-    for name in sorted(daily, key=daily.get, reverse=True)[:12]:
-        if name not in repos:
-            item = optional(API + "/repos/" + name)
-            if item:
-                repos[name] = item
-    if radar:
-        radar.report["GitHub Trending Rust"] = {
-            "url": TRENDING,
-            "count": len(daily),
-            "status": "可用" if daily else "无有效记录",
-        }
-        radar.report["GitHub Rust 搜索"] = {
-            "url": url,
-            "count": len(pool),
-            "status": "可用" if pool else "无有效记录",
-        }
-    if history or radar:
-        missing = [name for name in PACKAGES if name not in repos]
-        with concurrent.futures.ThreadPoolExecutor(3) as pool:
-            for item in pool.map(lambda name: optional(API + "/repos/" + name), missing):
-                if item:
-                    repos[item["full_name"]] = item
-    if not repos:
-        raise RuntimeError("Both GitHub sources failed")
-    yesterday = history.get(str(day - timedelta(days=1)), {}).get("stars", {})
-    week = history.get(str(recent), {}).get("stars", {})
-    snapshots, candidates = {}, []
-    for r in repos.values():
-        name = r["full_name"]
-        rid, total = str(r["id"]), r["stargazers_count"]
-        if (
-            r["language"] != "Rust"
-            or r["archived"]
-            or r["fork"]
-            or not SUBJECT.fullmatch(name)
-            or r.get("disabled")
-            or not r.get("description")
-        ):
-            continue
-        snapshots[rid] = total
-        if name not in PACKAGES and (name != ANARLOG or radar):
-            continue
-        if "rust:" + rid in used or covered(articles, [name, name.split("/")[1]]):
-            continue
-        increase = daily.get(name)
-        delta = total - yesterday[rid] if rid in yesterday else None
-        change = total - week[rid] if rid in week else None
-        # A cold search result has no growth baseline. Never label it trending.
-        mentions = radar.rust_signal(name) if radar else 0
-        if (
-            not increase
-            and (delta is None or delta <= 0)
-            and not mentions
-            and (total < 1000 or (not history and not radar))
-        ):
-            continue
-        score = (increase if increase is not None else delta or 0) + max(0, change or 0) / 7 + mentions
-        if score <= 0:
-            score = total / 10**9  # Established projects below every positively trending tool.
-        candidates.append(
-            (
-                score,
-                {
-                    "name": name,
-                    "id": "rust:" + rid,
-                    "total": total,
-                    "trending": increase,
-                    "mentions": mentions,
-                    "daily_delta": delta,
-                    "weekly_delta": change,
-                    "description": clean(r["description"], 350),
-                    "license": (r.get("license") or {}).get("spdx_id"),
-                    "topics": r.get("topics", [])[:12],
-                    "url": "https://github.com/" + name,
-                },
-            )
-        )
-    # Read a few alternatives before dropping the read-only GitHub credential.
-    options = []
-    for _, story in sorted(candidates, key=lambda pair: pair[0], reverse=True)[:7]:
-        url = API + "/repos/" + story["name"]
-        readme = optional(url + "/readme", binary=True, accept="application/vnd.github.raw+json")
-        if not readme:
-            continue
-        options.append((story, readme_text(readme)[:700]))
-        if len(options) >= 4:
-            break
-    if radar:
-        libs, stats = rustlib.candidates(radar, day, history, used, articles, optional, daily)
-        snapshots.update(stats)
-        # Alternate formats with either pool able to fill in for the other.
-        if day.day % 2 == 1 and libs:
-            options = libs[:2] + options[:2] + libs[2:]
-        else:
-            options = options[:3] + libs
-    if not options:
-        return None, snapshots, ""
-    first, excerpt = options[0]
-    if options[1:]:
-        first["alternatives"] = options[1:]
-    return first, snapshots, excerpt
-
-
 AI_WORDS = re.compile(
     r"\b(llms?|local ai|ollama|llama|vllm|mlx|lm studio|gguf|inference|"
     r"quantization|qwen\w*|gemma\w*|deepseek|gpt-oss|toks?/s|tokens?/s|cuda)\b",
@@ -252,9 +134,7 @@ def discussion(query, now):
         body = clean(
             " ".join(hit.get(k) or "" for k in ("story_title", "title", "story_text", "comment_text")), 5000
         )
-        if not re.search(r"\b" + re.escape(query) + r"\b", body, re.IGNORECASE) or not AI_WORDS.search(
-            body
-        ):
+        if not re.search(r"\b" + re.escape(query) + r"\b", body, re.IGNORECASE) or not AI_WORDS.search(body):
             continue
         sid = str(hit.get("story_id") or hit.get("objectID"))
         if sid.isdecimal():
@@ -300,25 +180,26 @@ def collect(folder, day):
     used.update(re.findall(r'^oorttopic: "([^"]+)"$', articles, re.MULTILINE))
     result = {"subjects": {}, "stars": {}, "issues": []}
     radar = Radar(str(day)).load()
-    excerpt = ""
-    recent = [
-        row["subjects"].get("ai", {}).get("story") for _, row in sorted(history.items(), reverse=True)
-    ]
-    for kind in ["rust", "ai"]:
-        try:
-            if kind == "rust":
-                story, result["stars"], excerpt = rust(day, history, used, articles, radar)
-            else:
-                story = ai.select(radar, used, articles, recent)
-            if story:
-                result["subjects"][kind] = story
-            else:
-                result["issues"].append(kind + " 没有符合证据和去重条件的新选题")
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, IndexError) as exc:
-            result["issues"].append(f"{kind} 数据源异常（{type(exc).__name__}），暂缓此类")
+    recent = [row["subjects"].get("ai", {}).get("story") for _, row in sorted(history.items(), reverse=True)]
+    pool, daily = apps.discovery(radar, day, trending)
+    ranked, tools, result["stars"] = apps.candidates(pool, daily, radar, day, history, used, articles)
+    if tools:
+        item = tools[0]
+        item["alternatives"] = tools[1:]
+        result["subjects"]["tool"] = item
+    else:
+        result["issues"].append("没有符合去重要求的开源软件实操")
+    # Always look for a current AI application before considering model files or hardware.
+    story = apps.select(radar, ranked)
+    if not story:
+        story = ai.select(radar, used, articles, recent)
+    if story:
+        result["subjects"]["ai"] = story
+    else:
+        result["issues"].append("没有足够资料支持新的 AI 选题")
     radar.save(folder.parent / "sources.json")
     print("Eligible categories:", sorted(result["subjects"]), result["issues"])
-    (folder.parent / "input.json").write_text(json.dumps([result, excerpt], ensure_ascii=False))
+    (folder.parent / "input.json").write_text(json.dumps([result, ""], ensure_ascii=False))
 
 
 if __name__ == "__main__":

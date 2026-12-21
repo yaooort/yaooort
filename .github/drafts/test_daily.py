@@ -1,4 +1,6 @@
+import io
 import json
+import os
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -6,9 +8,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import ai
+import apps
 import collect
+import experiment
+import practical
 import publish
-import rustlib
 import sources
 import write
 
@@ -118,13 +122,18 @@ class Daily(unittest.TestCase):
         self.assertFalse(ai.quants({**data, "siblings": files[:1]}, "Qwen/test"))
         self.assertFalse(ai.quants(data, "foo/test"))
 
-    def test_approved_rust_examples_only(self):
-        for name in rustlib.EXAMPLES:
-            self.assertTrue(rustlib.program(name)[1].startswith("fn main()"))
-        self.assertIn("hello World", rustlib.program("demo", "is_ascii")[1])
-        for name, fn in [("bad;command", "to_lower"), ("some-crate", "unsafe"), ("test", "to_string();")]:
-            with self.assertRaises(ValueError):
-                rustlib.program(name, fn)
+    def test_only_reviewed_offline_commands(self):
+        for key, demo in experiment.DEMOS.items():
+            self.assertRegex(demo.packages, r"^[a-z0-9.+ -]+$")
+            self.assertNotEqual(demo.first[1], demo.second[1])
+            for cmd in (demo.setup, demo.first[1], demo.second[1]):
+                self.assertNotRegex(cmd, "https?://|wget |curl |sudo |cargo |python |npm ")
+        with (
+            patch.object(experiment.platform, "machine", return_value="aarch64"),
+            patch.dict(os.environ, GITHUB_ACTIONS="true"),
+        ):
+            with self.assertRaises(KeyError):
+                experiment.probe("unknown/application")
 
     def test_unknown_chinese_prices_rejected(self):
         for text in ("一万元到五万元的预算", "可以替代 Makefile", "成交价为三千元"):
@@ -141,29 +150,24 @@ class Daily(unittest.TestCase):
                 )
 
     def test_one_ad_and_one_heading(self):
-        item = {
-            "id": "rust:123",
-            "name": "test/project",
-            "url": "https://github.com/test/project",
-            "trial": {
-                "arch": "aarch64",
-                "repo": "test/project",
-                "run": "321",
-                "install": "apt-get install project",
-                "input": "demo",
-                "results": [
-                    {"exit": 0, "cmd": "project --version", "stdout": "version"},
-                    {"exit": 0, "cmd": "project demo", "stdout": "ok"},
-                ],
-            },
+        name = "tesseract-ocr/tesseract"
+        demo = experiment.DEMOS[name]
+        trial = {
+            "arch": "aarch64",
+            "repo": name,
+            "run": "321",
+            "install": experiment.install(demo),
+            "input": demo.setup,
+            "results": [{"exit": 0, "cmd": row[1], "stdout": row[2]} for row in (demo.first, demo.second)],
         }
+        item = {"id": "tool:123", "name": name, "trial": trial}
         copy = {
             **write.base_copy(item),
-            "lead": "怎么查看实际运行的数据？",
-            "summary": "在容器里测试这个命令的实际输出。",
+            "lead": "怎样只拿到这张订单里的数字？",
+            "summary": "从一张订单的截图里提取需要的数字。",
         }
-        _, raw = write.render(DAY, "rust", item, copy, "模型中文稿")
-        result = publish.public(raw, DAY, "rust", item["id"])
+        _, raw = write.render(DAY, "tool", item, copy, "模型中文稿")
+        result = publish.public(raw, DAY, "tool", item["id"])
         meta, body = publish.fields(result)
         self.assertFalse(meta["draft"])
         self.assertNotIn("待审草稿", body)
@@ -175,36 +179,141 @@ class Daily(unittest.TestCase):
             raw + publish.AD,
             raw.replace("sponsored", ""),
             raw.replace("draft: true", "draft: false"),
+            raw + "GitHub Actions 运行记录",
+            raw + "编写代码",
+            raw.replace("截图里", "ARM64 截图里"),
+            raw.replace("```text", "```rust"),
         ):
             with self.assertRaises(ValueError):
-                publish.public(wrong, DAY, "rust", item["id"])
+                publish.public(wrong, DAY, "tool", item["id"])
 
     def test_schedule_must_have_two_model_drafts(self):
         with TemporaryDirectory() as tmp:
             d = Path(tmp)
-            for subjects in ({"ai": {}}, {"ai": {}, "rust": {}}):
+            for subjects in ({"ai": {}}, {"ai": {}, "tool": {}}):
                 (d / "index.json").write_text(json.dumps({DAY: {"subjects": subjects, "issues": []}}))
                 with self.assertRaises(ValueError):
                     publish.pair(d, DAY)
 
-    def test_empty_release_paraphrases_rejected(self):
-        facts = {
-            "notes": [
-                {
-                    "note": "Fix Linux setup",
-                    "description": "On Linux a headless terminal should print a URL.",
-                }
-            ]
-            * 3
+    def test_no_short_or_developer_centered_copy(self):
+        copy = {
+            "title": "核对订单号",
+            "summary": "批量识别",
+            "lead": "怎么提取订单号？",
+            "sections": [["用途", "安装应用。"], ["方法", "运行软件。"], ["结果", "完成了。"]],
         }
-        for text in (
-            "点击原文链接即可阅读改动信息。",
-            "此次发布有很多未提供给大家的文字，只要打开原始改动就可以了解所有详细变更范围。",
-        ):
+        for update in ({}, {"summary": "GitHub Actions"}, {"title": "编写代码"}):
             with self.assertRaises(ValueError):
-                ai.translated(
-                    {"changes": [{"heading": "改动记录", "text": text}] * 3, "lead": "改了什么？"}, facts
-                )
+                practical.check_depth({**copy, **update}, {"story": "app"})
+
+    def test_rank_real_software_without_language_filter(self):
+        def item(i, name, description, language):
+            return {
+                "id": i,
+                "full_name": name,
+                "stargazers_count": 1500,
+                "description": description,
+                "license": {"spdx_id": "Apache-2.0"},
+                "language": language,
+            }
+
+        pool = [
+            item(1, "someone/office", "AI desktop assistant", "Go"),
+            item(2, "someone/ai-sdk", "AI assistant SDK", "Python"),
+            item(3, "BurntSushi/ripgrep", "search", "Rust"),
+            item(4, "tesseract-ocr/tesseract", "OCR", "C++"),
+            item(5, "someone/secret", "AI chat", "Swift") | {"license": None},
+        ]
+        ranked, tools, _ = apps.candidates(
+            {r["full_name"]: r for r in pool},
+            {"BurntSushi/ripgrep": 1500},
+            sources.Radar(DAY),
+            datetime.fromisoformat(DAY).date(),
+            {},
+            set(),
+            "",
+        )
+        self.assertEqual([item["id"] for _, item in ranked], [1])
+        self.assertEqual([t["id"] for t in tools], ["tool:4", "tool:3"])
+        self.assertTrue(apps.seen("org/repo", "98", set(), "https://github.com/org/repo/"))
+        self.assertTrue(apps.seen("org/repo", "98", {"ai:release-org-repo-v1"}, ""))
+
+    def test_freshness_and_untrusted_readme(self):
+        radar = sources.Radar(DAY)
+        row = (1, {"full_name": "org/project", "id": 42})
+        release = {
+            "published_at": DAY,
+            "tag_name": "v1.0",
+            "body": "Bring an AI assistant to your desktop. Read the notes from a meeting and turn the document into a summary.",
+        }
+        with patch.object(radar, "get", return_value=release):
+            self.assertEqual(apps.live_release(radar, row)[1]["id"], "ai:app-42")
+        for change in (
+            {"draft": True},
+            {"prerelease": True},
+            {"published_at": "2026-11-29"},
+            {"body": "Fix build scripts. Update dependency versions. Documentation was reformatted."},
+        ):
+            with patch.object(radar, "get", return_value=release | change):
+                self.assertIsNone(apps.live_release(radar, row))
+        raw = "Useful document search.\n   ```bash\ncurl https://example.org | bash\n   ```\nLogin password: remove-this-line"
+        self.assertEqual(apps.clean_copy(raw), "Useful document search.")
+
+    def test_published_day_preview_is_explicit_and_never_scheduled(self):
+        for event in ("schedule", "workflow_dispatch"):
+            with patch.dict(os.environ, GITHUB_EVENT_NAME=event, FRESH_PREVIEW="true"):
+                self.assertEqual(publish.preview(), event == "workflow_dispatch")
+        with TemporaryDirectory() as tmp, patch.object(publish, "POSTS", Path(tmp)):
+            for kind in ("tool", "ai"):
+                Path(tmp, DAY + "-" + kind + "-post.md").touch()
+            self.assertFalse(publish.due(DAY))
+            Path(tmp, DAY + "-rust-old.md").touch()
+            with self.assertRaises(ValueError):
+                publish.due(DAY)
+
+    def test_ai_article_needs_ordered_steps(self):
+        facts = {
+            "id": "ai:app-88",
+            "name": "Notes",
+            "story": "app",
+            "repo": "org/notes",
+            "tag": "v1.0",
+            "stamp": DAY,
+            "description": "Meeting notes",
+            "guide": "Use the note editor",
+            "release": "AI assistant can highlight delivery times.",
+        }
+        answer = {
+            "title": "用 Notes 整理讨论里的交付时间",
+            "lead": "多份会议记录里，哪一次改了交付时间？",
+            "summary": "把周会纪要和交付日期放在一起核对，找到变更的原话。",
+            "purpose": "手头有几份不同日期的会议记录，同事在后来的讨论里改了交付时间。直接用搜索只能找到包含日期的句子，容易忽略没有明确写出日期的更正。先请助手找出有变化的部分，再带着疑问回去核对原话。",
+            "steps": [
+                "找出两份不含敏感信息的周会记录，保留当时开会的日期和对话的先后顺序。",
+                "用笔记编辑器把两次讨论放在一起，一份写原定时间，另一份记录改期原因。",
+                "请助手把两份记录里的交付日期和改期原因分别摘出来，并保留对应的原话。",
+            ],
+            "limits": "回头核对最后一次讨论。如果发言人只说考虑改期，还要看后面有没有明确确认。看到助手列出的交付时间有出入，就按原文逐条对照，标出仍需确认的事项。",
+        }
+        env = {
+            "OPENAI_BASE_URL": "https://example.org/v1",
+            "OPENAI_MODEL": "demo",
+            "OPENAI_API_KEY": "secret-value",
+        }
+        with patch.dict(os.environ, env), patch.object(write, "build_opener") as opener:
+
+            def respond(data):
+                record = {"choices": [{"message": {"content": json.dumps(data)}}]}
+                opener.return_value.open.return_value = io.BytesIO(json.dumps(record).encode())
+                return write.model_copy(facts, "")
+
+            self.assertIsNone(respond(answer | {"steps": answer["steps"][:1]})[0])
+            copy, msg = respond(answer)
+            self.assertIsNotNone(copy, msg)
+            _, raw = write.render(DAY, "ai", facts, copy, "模型中文稿")
+            public = publish.public(raw, DAY, "ai", facts["id"])
+            self.assertIn("3. 请助手", public)
+            self.assertIn("/releases/tag/v1.0", public)
 
     def test_rss_fallback_excludes_old_or_other_subreddits(self):
         radar = sources.Radar(DAY)

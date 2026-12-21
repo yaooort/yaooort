@@ -1,0 +1,237 @@
+"""Discover recent end-user AI features and rank runnable open-source software, in any language."""
+
+import base64
+import math
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+from urllib.parse import urlencode
+
+from recipes import DEMOS
+
+API = "https://api.github.com"
+TRENDING = "https://github.com/trending?since=daily"
+# Seed projects also compete with newly discovered applications. No code is run from this list.
+PRODUCTS = {
+    "n4ze3m/page-assist": "Page Assist",
+    "Mintplex-Labs/anything-llm": "AnythingLLM",
+    "CherryHQ/cherry-studio": "Cherry Studio",
+    "jan-hq/jan": "Jan",
+    "labring/FastGPT": "FastGPT",
+    "danny-avila/LibreChat": "LibreChat",
+    "onyx-dot-app/onyx": "Onyx",
+    "khoj-ai/khoj": "Khoj",
+    "lfnovo/open-notebook": "Open Notebook",
+    "ItzCrazyKns/Perplexica": "Perplexica",
+    "immich-app/immich": "Immich",
+    "Comfy-Org/ComfyUI": "ComfyUI",
+    "openai/whisper": "Whisper",
+    "buzzcaptions/buzz": "Buzz",
+    "cjpais/Handy": "Handy",
+    "docling-project/docling": "Docling",
+    "microsoft/markitdown": "MarkItDown",
+    "opendatalab/MinerU": "MinerU",
+    "infiniflow/ragflow": "RAGFlow",
+    "PaddlePaddle/PaddleOCR": "PaddleOCR",
+    "pot-app/pot-desktop": "Pot",
+    "ollama/ollama": "Ollama",
+    "mudler/LocalAI": "LocalAI",
+    "Open-LLM-VTuber/Open-LLM-VTuber": "Open-LLM-VTuber",
+    "langflow-ai/langflow": "Langflow",
+    "FlowiseAI/Flowise": "Flowise",
+    "ggml-org/whisper.cpp": "whisper.cpp",
+}
+LICENSE = re.compile(
+    r"MIT|Apache-2.0|(?:A?GPL|LGPL)-[23]\.[01](?:-only|-or-later)?|BSD-[23]-Clause|MPL-2.0|EUPL-1.2|ISC|Unlicense"
+)
+REPO = re.compile(r"[A-Za-z0-9][\w.-]{0,43}/[A-Za-z0-9][\w.-]{0,75}", re.ASCII)
+TAG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,65}")
+AI = re.compile(
+    r"\b(?:ai|llms?|ocr|whisper|rag|agents?|transcription|diffusion|gpt|speech[- ]to[- ]text)\b|人工智能|大模型|智能体",
+    re.I,
+)
+END_USER = re.compile(
+    r"desktop|browser|assistant|transcri|chat|knowledge base|productivity|subtitle|search engine|"
+    r"workflow|image generation|text.to.speech|webui|web ui|pdf|meeting|translation|"
+    r"桌面|助手|翻译|知识库|转录|会议|字幕|办公",
+    re.I,
+)
+EXCLUDE = re.compile(
+    r"\b(?:sdk|framework|library|coding|programming|exploit|malware|pentest|hacking|bypass|trading|"
+    r"awesome|benchmarks?|boilerplate|ide|cli for developers|mcp server|toolkit for developers)\b|"
+    r"代码生成|开发框架|编程助手|破解|越狱|交易机器人",
+    re.I,
+)
+META = re.compile(
+    r"dependabot|chore:|\b(?:ci|deps|CVE-\d+|refactor|security|telemetry|lockfile|bump|lint)\b|\b(?:pip|npm|cargo|brew) install|curl |wget |by @",
+    re.I,
+)
+
+
+def clean_copy(raw):
+    # Source text is evidence only. Drop scripts, links, badges, code samples and housekeeping.
+    raw = re.sub(r"(?ms)^\s*(?:```|~~~).*?^\s*(?:```|~~~).*?$|<!--.*?-->", " ", raw)
+    raw = re.sub(r"!\[[^\]]*\]\([^)]+\)|<[^>]+>|https?://\S+|\s+by @[\w-]+.*", "", raw)
+    rows = []
+    for line in raw.splitlines():
+        line = re.sub(r"\s+", " ", re.sub(r"[*#`|\[\]]", "", line)).strip(" -()")
+        if (
+            len(line) >= 15
+            and not META.search(line)
+            and not re.search(r"@|password|credential|api[_ -]?key|token[=:]", line, re.I)
+        ):
+            rows.append(line[:550])
+    return "\n".join(dict.fromkeys(rows))
+
+
+def seen(repo, rid, used, articles):
+    slug = repo.lower()
+    return (
+        any(f"{prefix}:{rid}" in used for prefix in ("rust", "tool"))
+        or f"ai:app-{rid}" in used
+        or any(t.startswith("ai:release-" + slug.replace("/", "-") + "-") for t in used)
+        or re.search(r"github\.com/" + re.escape(slug) + r"(?![\w.-])", articles) is not None
+    )
+
+
+def eligible(r):
+    return (
+        r
+        and REPO.fullmatch(r.get("full_name", ""))
+        and r.get("id")
+        and not any(r.get(flag) for flag in ("archived", "disabled", "fork", "private"))
+        and LICENSE.fullmatch((r.get("license") or {}).get("spdx_id") or "")
+    )
+
+
+def discovery(radar, day, trending):
+    daily = radar.get("GitHub Trending 全语言", TRENDING, trending) or {}
+    pool = {}
+    since = day - timedelta(days=14)
+    topics = ("ai-assistant", "speech-to-text", "image-generation", "ocr", "ai-agents", "rag", "local-ai")
+    for topic in ("ai", topics[day.toordinal() % len(topics)]):
+        query = urlencode(
+            {
+                "q": f"topic:{topic} archived:false fork:false stars:>300 pushed:>={since}",
+                "per_page": 45,
+                "sort": "stars",
+            }
+        )
+        result = radar.get("GitHub 应用 " + topic, API + "/search/repositories?" + query)
+        for item in (result or {}).get("items", []):
+            pool[item["full_name"]] = item
+
+    # Catalog hits, all-language trends and the current AI search compete for each slot.
+    def lookup(repo):
+        return pool.get(repo) or radar.get("GitHub " + repo, f"{API}/repos/{repo}")
+
+    names = list(dict.fromkeys([*PRODUCTS, *DEMOS, *sorted(daily, key=daily.get, reverse=True)[:15]]))
+    with ThreadPoolExecutor(5) as executor:
+        for r in executor.map(lookup, [k for k in names if REPO.fullmatch(k)]):
+            if r and r.get("full_name"):
+                pool[r["full_name"]] = r
+    return pool, daily
+
+
+def candidates(pool, daily, radar, day, history, used, articles):
+    previous = history.get(str(day - timedelta(days=1)), {}).get("stars", {})
+    stats, apps, demos = {}, [], []
+    for repo, r in pool.items():
+        if not eligible(r):
+            continue
+        rid, stars = str(r["id"]), r.get("stargazers_count", 0)
+        stats[rid] = stars
+        if seen(repo, rid, used, articles):
+            continue
+        signals = min(12, len(radar.mentions(repo.split("/")[-1])))
+        rank = (
+            math.log1p(stars) / 4
+            + signals
+            + math.log1p(daily.get(repo, 0))
+            + math.log1p(max(0, stars - previous.get(rid, stars)))
+        )
+        if repo in DEMOS:
+            demos.append(
+                (
+                    DEMOS[repo].ai,
+                    rank,
+                    {"name": repo, "url": "https://github.com/" + repo, "id": "tool:" + rid},
+                )
+            )
+            continue
+        summary = (r.get("description") or "") + " " + " ".join(r.get("topics", []))
+        if repo not in PRODUCTS and (
+            not AI.search(summary)
+            or not END_USER.search(summary)
+            or EXCLUDE.search(repo + " " + summary)
+            or stars < 300
+        ):
+            continue
+        apps.append((rank, r))
+    apps.sort(key=lambda pair: -pair[0])
+    demos.sort(key=lambda row: (-row[0], -row[1]))
+    return apps, [d for _, _, d in demos[:6]], stats
+
+
+def live_release(radar, row):
+    rank, r = row
+    repo = r["full_name"]
+    raw = radar.get("正式版 " + repo, f"{API}/repos/{repo}/releases/latest")
+    if not raw or raw.get("draft") or raw.get("prerelease") or not TAG.fullmatch(raw.get("tag_name", "")):
+        return
+    stamp = (raw.get("published_at") or "")[:10]
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d", stamp):
+        return
+    age = (date.fromisoformat(radar.day) - date.fromisoformat(stamp)).days
+    if not 0 <= age <= 21:
+        return
+    release = clean_copy(raw.get("body") or "")
+    # A general-purpose app only qualifies when the release actually concerns an AI feature.
+    topical = re.compile(
+        r"\b(?:models?|audio|speech|agent[s]?|generat(?:e|ion)|LLM|AI|OCR|transcri\w+|summari\w+|assistant|prompt|embedding[s]?|chat|RAG|inference|GPT|Gemini|Claude|Qwen|PDF|translation|vision|reasoning)\b|模型|识别|翻译|对话|智能",
+        re.I,
+    )
+    if len(release) < 70 or not topical.search(release[:3000]):
+        return
+    name = PRODUCTS.get(repo, repo.split("/")[-1])
+    score = rank + (21 - age) * 0.85 + min(4, len(release) / 400)
+    return score, {
+        "story": "app",
+        "name": name,
+        "id": "ai:app-" + str(r["id"]),
+        "repo": repo,
+        "stamp": stamp,
+        "tag": raw["tag_name"],
+        "checked": radar.day,
+        "release": release[:3000],
+        "description": (r.get("description") or "")[:320],
+    }
+
+
+def select(radar, rows):
+    with ThreadPoolExecutor(5) as pool:
+        releases = [value for value in pool.map(lambda x: live_release(radar, x), rows[:32]) if value]
+    for _, app in sorted(releases, key=lambda x: -x[0])[:8]:
+        repo = app["repo"]
+        data = radar.get("使用说明 " + repo, f"{API}/repos/{repo}/readme?ref=" + app["tag"])
+        if not data or data.get("encoding") != "base64":
+            continue
+        guide = clean_copy(base64.b64decode(data["content"]).decode("utf-8", "replace"))
+        if len(guide) < 250:
+            continue
+        app["guide"] = guide[:4300]
+        return app
+
+
+def sections(f):
+    if not REPO.fullmatch(f["repo"]) or not TAG.fullmatch(f["tag"]):
+        raise ValueError("Invalid source")
+    url = "https://github.com/" + f["repo"]
+    return [
+        (
+            "能帮你省下哪一步",
+            f"[{f['name']} {f['tag']}]({url}/releases/tag/{f['tag']}) 发布于 {f['stamp']}。",
+        ),
+        ("跟着做一遍", f"[打开这个版本的使用说明]({url}/tree/{f['tag']}#readme)"),
+        ("怎样核对结果", ""),
+    ]

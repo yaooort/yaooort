@@ -7,10 +7,13 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+import apps
 import collect
+import experiment
 import market
 import practical
 import qwen4
+import sources
 import write
 
 
@@ -27,9 +30,7 @@ class Trial(unittest.TestCase):
             z.writestr("blog/posts/other.md", "wrong")
             z.writestr("../bad.md", "wrong")
         runs = {
-            "workflow_runs": [
-                {"event": "schedule", "id": 4, "head_repository": {"full_name": collect.REPO}}
-            ]
+            "workflow_runs": [{"event": "schedule", "id": 4, "head_repository": {"full_name": collect.REPO}}]
         }
         archive = {"name": "oort-drafts-20261220-4-1", "expired": False, "id": 2, "workflow_run": {"id": 4}}
         archive["created_at"] = "2026-12-20T10:00:00Z"
@@ -179,7 +180,7 @@ class Trial(unittest.TestCase):
         self.assertIn("0.52 秒", text)
         self.assertTrue(
             practical.current_version(
-                {"modes": {"rust": "model"}, "revisions": {"rust": practical.REVISION["rust"]}}, "rust"
+                {"modes": {"tool": "model"}, "revisions": {"tool": practical.REVISION["tool"]}}, "tool"
             )
         )
         facts["observations"][0]["model"] = "other"
@@ -203,29 +204,33 @@ class Trial(unittest.TestCase):
         self.assertIsNone(market.registry_key({**r, "output": None}))
 
     def test_receipt_must_match_project_arch_and_exit_code(self):
-        rows = [
-            {"cmd": "rg --version", "exit": 0, "stdout": "ripgrep"},
-            {"cmd": "rg -n error app.log", "exit": 0, "stdout": "2:error disk full"},
-        ]
         name = "BurntSushi/ripgrep"
+        demo = experiment.DEMOS[name]
+        rows = [
+            {"cmd": demo.first[1], "exit": 0, "stdout": "2:error disk full"},
+            {"cmd": demo.second[1], "exit": 0, "stdout": "1-info start\n2:error disk full\n3-info done"},
+        ]
         receipt = {
             "repo": name,
             "arch": "aarch64",
             "run": "123",
+            "input": demo.setup,
+            "install": experiment.install(demo),
             "results": rows,
-            "install": "apt-get download ripgrep",
-            "input": "test",
         }
-        f = {"name": name, "url": "https://github.com/" + name, "id": "rust:123", "trial": receipt}
-        text = write.render(market.DAY, "rust", f, write.base_copy(f), "校验")[1]
+        f = {"name": name, "url": "https://github.com/" + name, "id": "tool:123", "trial": receipt}
+        text = write.render(market.DAY, "tool", f, write.base_copy(f), "校验")[1]
         self.assertIn("2:error disk full", text)
-        sample = {**write.base_copy(f), "title": "查日志", "summary": "检查日志文件"}
-        text = write.render(market.DAY, "rust", f, sample, "校验")[1]
-        self.assertIn("ripgrep CLI · 查日志", text)
-        self.assertIn("ripgrep 命令行实跑", text)
-        self.assertIn("runs/123", text)
+        self.assertIn("3-info done", text)
+        self.assertNotIn("runs/123", text)
+        self.assertNotIn("ARM64", text)
         for bad in (
             {"repo": "unrelated"},
+            {"run": "??"},
+            {"input": "unexpected input"},
+            {"results": [rows[0], {**rows[1], "cmd": "other"}]},
+            {"results": [rows[0], {**rows[1], "exit": 1}]},
+            {"results": [rows[0], {**rows[1], "stdout": "incomplete"}]},
             {"arch": "x86_64"},
             {"results": [{**rows[0], "exit": 1}]},
             {"results": []},
@@ -283,11 +288,15 @@ class Trial(unittest.TestCase):
             "fork": False,
             "description": "Database",
         }
-        with patch.object(collect, "optional", side_effect=[html, {"items": [item]}]):
-            result, stats, _ = collect.rust(collect.FIRST, {}, {"rust:42"}, "")
-            self.assertIsNone(result)
+        daily = collect.trending(html.decode())
+        self.assertEqual(daily[item["full_name"]], 1030)
+        item["license"] = {"spdx_id": "MIT"}
+        for key in ("rust:42", "tool:42", "ai:app-42"):
+            a, t, stats = apps.candidates(
+                {item["full_name"]: item}, daily, sources.Radar("2026-12-21"), collect.FIRST, {}, {key}, ""
+            )
+            self.assertFalse(a or t)
             self.assertEqual(stats, {"42": 3000})
-        self.assertEqual(collect.trending(html.decode()), {"BurntSushi/ripgrep": 1030})
 
 
 if __name__ == "__main__":

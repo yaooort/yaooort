@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 from zoneinfo import ZoneInfo
 
-from practical import current_version, layout
+from practical import BACKSTAGE, DEVELOPER_COPY, current_version, layout
 
 START = date(2026, 12, 21)
 BASE = "https://www.yaooort.com"
@@ -21,7 +21,7 @@ AD = "https://demuxhub.com/"
 POSTS = Path("blog/posts")
 DIST = Path("blog/.vuepress/dist")
 SITEMAP = Path("blog/.vuepress/public/sitemap.xml")
-KINDS = ("ai", "rust")
+KINDS = ("ai", "tool")
 
 
 def require(condition, msg):
@@ -45,11 +45,17 @@ def window(day, env, now):
 def due(day):
     require(re.fullmatch(r"20\d\d-\d\d-\d\d", day), "Invalid day")
     found = [list(POSTS.glob(f"{day}-{kind}-*.md")) for kind in KINDS]
+    # Keep the original permalinks for days published before the software column.
+    found[1].extend(POSTS.glob(f"{day}-rust-*.md"))
     require(
         all(len(x) <= 1 for x in found) and bool(found[0]) == bool(found[1]),
         "Partial or duplicate day, do not overwrite",
     )
     return not found[0]
+
+
+def preview():
+    return os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.getenv("FRESH_PREVIEW") == "true"
 
 
 def fields(article):
@@ -78,14 +84,16 @@ def public(article, day, kind, topic):
     marker = f"\n# {meta['title']}\n\n> 待审草稿 · {day} · 模型中文稿 · "
     require(body.startswith(marker), "Only reviewed-format model drafts may enter staging")
     content = body[len(marker) :].split("\n", 1)[1]
+    searchable = "\n".join((meta["title"], meta["description"], meta["subtitle"], content))
+    require(not BACKSTAGE.search(searchable) and not DEVELOPER_COPY.search(searchable), "Off-topic article")
+    if kind == "tool":
+        require(content.count("```text\n") == 2, "Two real results required")
     require(
         "待审草稿" not in content
         and not re.search(r"(?i)<script|<iframe|javascript:|data:text/html|\{\{", content),
         "Unexpected markup",
     )
-    return (
-        article.split("\n---\n", 1)[0].replace("\ndraft: true\n", "\ndraft: false\n") + "\n---\n" + content
-    )
+    return article.split("\n---\n", 1)[0].replace("\ndraft: true\n", "\ndraft: false\n") + "\n---\n" + content
 
 
 def pair(folder, day):
@@ -98,7 +106,7 @@ def pair(folder, day):
         require(fact["id"].startswith(kind + ":"), "Category mismatch")
         if kind == "ai":
             require(
-                fact.get("story") in ("release", "compare", "gguf") and fact.get("checked") == day,
+                fact.get("story") in ("app", "compare", "gguf") and fact.get("checked") == day,
                 "Stale AI evidence",
             )
         else:
@@ -109,6 +117,8 @@ def pair(folder, day):
         for _, block in layout(fact):
             require(block in raw, "Evidence changed")
         doc = public(raw, day, kind, fact["id"])
+        if fact.get("story") == "app":
+            require(3 <= len(re.findall(r"(?m)^\d+\. ", doc)) <= 5, "Missing walkthrough")
         meta, _ = fields(doc)
         require(src == f"{day}/{meta['slug']}.md", "File and URL mismatch")
         result[POSTS / f"{day}-{Path(src).name}"] = doc
@@ -116,7 +126,7 @@ def pair(folder, day):
 
 
 def stage(folder, day):
-    require(due(day), "Articles already exist")
+    require(due(day) or preview(), "Articles already exist")
     docs = pair(folder, day)
     old = "\n".join(p.read_text() for p in POSTS.glob("*.md")).lower()
     for doc in docs.values():
@@ -204,9 +214,7 @@ def rsslinks(raw):
 def sitemap(paths):
     root = ET.Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
     for path in sorted(set(paths) | {"/"}):
-        require(
-            path == "/" or re.fullmatch(r"/post/\d{4}/\d{2}/\d{2}/[^/]+/", path), "Invalid sitemap path"
-        )
+        require(path == "/" or re.fullmatch(r"/post/\d{4}/\d{2}/\d{2}/[^/]+/", path), "Invalid sitemap path")
         ET.SubElement(ET.SubElement(root, "url"), "loc").text = BASE + path
     ET.indent(root)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
@@ -249,9 +257,7 @@ def live(folder, day):
     docs = [fields(s)[0] for s in pair(folder, day).values()]
 
     def read(url):
-        req = Request(
-            url, headers={"Cache-Control": "no-cache", "User-Agent": "Oort-publication-check/1.0"}
-        )
+        req = Request(url, headers={"Cache-Control": "no-cache", "User-Agent": "Oort-publication-check/1.0"})
         with urlopen(req, timeout=10) as response:
             return response.read(3000000)
 
@@ -276,7 +282,7 @@ if __name__ == "__main__":
     task = sys.argv[1]
     day = os.environ["DRAFT_DAY"]
     if task == "due":
-        if due(day):
+        if due(day) or preview():
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print("day=" + day, file=out)
         else:

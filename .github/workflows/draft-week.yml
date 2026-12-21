@@ -1,11 +1,15 @@
-name: Oort · 每日 AI 和 Rust
+name: Oort · 每日 AI 应用和开源软件
 run-name: ${{ github.event_name == 'schedule' && '每日采集及发布检查' || '手动预览 · 不发布' }} · ${{ github.run_number }}
 
 on:
   workflow_dispatch:
     inputs:
       check_only:
-        description: 只检查采集和 Rust 示例，不写稿、不发布
+        description: 只检查采集和软件实操，不写稿、不发布
+        type: boolean
+        default: false
+      fresh_preview:
+        description: 今天已有文章时也预览新选题，不发布、不计入去重历史
         type: boolean
         default: false
   schedule:
@@ -20,6 +24,7 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   OORT_PUBLISH: ${{ vars.OORT_PUBLISH }}
+  FRESH_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.fresh_preview }}
 
 jobs:
   research:
@@ -60,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/drafts/collect.py
 
-      - name: ARM64 容器安装 Rust 工具，断网运行并检查标准输出
+      - name: 安装开源软件，隔离运行两组操作并核对结果
         if: steps.window.outputs.day != ''
         run: python3 .github/drafts/experiment.py
 
@@ -124,7 +129,7 @@ jobs:
         id: saved
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oort-drafts-${{ env.DRAFT_DAY }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ inputs.fresh_preview && 'oort-preview' || 'oort-drafts' }}-${{ env.DRAFT_DAY }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.WEEK_DIR }}
           retention-days: 30
           if-no-files-found: error
@@ -178,13 +183,13 @@ jobs:
         run: |
           echo "WEEK_DIR=$RUNNER_TEMP/verified" >> "$GITHUB_ENV"
           WEEK_DIR="$RUNNER_TEMP/verified" python3 .github/drafts/publish.py ready
-          git add -- "blog/posts/$DRAFT_DAY-ai-"*.md "blog/posts/$DRAFT_DAY-rust-"*.md blog/.vuepress/public/sitemap.xml
+          git add -- "blog/posts/$DRAFT_DAY-ai-"*.md "blog/posts/$DRAFT_DAY-tool-"*.md blog/.vuepress/public/sitemap.xml
           test "$(git diff --cached --name-only | wc -l)" -eq 3
           test "$(git diff --cached --name-only --diff-filter=A -- blog/posts | wc -l)" -eq 2
           git diff --cached --check
           git config user.name 'yaooort'
           git config user.email '8347038+yaooort@users.noreply.github.com'
-          GIT_COMMITTER_NAME='github-actions[bot]' GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com' git commit -m "发布 $DRAFT_DAY 的 AI 和 Rust 文章"
+          GIT_COMMITTER_NAME='github-actions[bot]' GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com' git commit -m "发布 $DRAFT_DAY 的 AI 应用和开源软件文章"
 
       - name: 一次快进提交到 main，交给现有 Vercel 集成
         env:
