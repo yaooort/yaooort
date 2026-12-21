@@ -132,7 +132,7 @@ jobs:
           (folder/'input.json').write_text(json.dumps(payload))
           (folder/'sources.json').write_text(json.dumps(sources,ensure_ascii=False,indent=2))
           collect.restore(folder/'current')
-          collect.stored(folder/'current',collect.date.fromisoformat(os.environ['DRAFT_DAY']))
+          collect.stored(folder/'current',collect.date.fromisoformat(os.environ['DRAFT_DAY']),payload[0]["subjects"])
           collect.save_screens(folder/'current',os.environ['DRAFT_DAY'],payload[0])
           PY
 

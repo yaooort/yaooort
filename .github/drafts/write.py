@@ -57,6 +57,20 @@ def app_text(value):
     return re.sub(r"\s+>\s+", " → ", " ".join(value.split())).replace("`", "").replace("；", "。").strip()
 
 
+def complete_revision(answer, previous, facts):
+    """Restore fields omitted during revision of the same example. Recheck the entire result."""
+    if not previous or not isinstance(answer, dict):
+        return answer
+    prior = json.loads(previous)
+    pinned = (facts.get("repo"), facts.get("tag")) in apps.TASKS
+    if not pinned and (not prior.get("title") or answer.get("title") != prior["title"]):
+        return answer
+    for key in ("title", "summary", "lead", "purpose", "install", "steps", "result", "limits"):
+        if not answer.get(key) and prior.get(key):
+            answer[key] = prior[key]
+    return answer
+
+
 def model_copy(facts, excerpt, retry="", revisions=None):
     base, model, key = (
         os.getenv(k, "").strip() for k in ("OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY")
@@ -117,9 +131,11 @@ def model_copy(facts, excerpt, retry="", revisions=None):
                     {
                         "role": "user",
                         "content": (
-                            "上面是待修订的草稿。检查发现" + retry
+                            "上面是待修订的草稿。检查发现"
+                            + retry
                             + "。保留有依据的正确内容，参照最初的 guide 修正问题。不要添加数字、功能或菜单名。"
-                            "检查 lead、purpose、install、result、limits 均完整，steps 是由六个完整段落组成的数组。"
+                            "保留 title、summary、lead、purpose、install、steps、result、limits 全部八个字段。"
+                            "steps 是六个完整段落的数组，后面要单独写 result、limits。"
                             "输出修订后的完整 JSON 对象。"
                         ),
                     },
@@ -148,7 +164,9 @@ def model_copy(facts, excerpt, retry="", revisions=None):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
         if key in text or "Bearer " in text:
             raise ValueError("Unexpected answer")
-        answer = json.loads(text)
+        answer = complete_revision(json.loads(text), previous, facts)
+        if previous:
+            text = json.dumps(answer, ensure_ascii=False)
         try:
             keys = ("purpose", "method", "limits")
             if facts.get("story") == "app":
@@ -220,7 +238,7 @@ def model_copy(facts, excerpt, retry="", revisions=None):
                 "Expected text": "除 steps 是字符串数组之外，其他字段必须是一个字符串",
                 "Backstage copy": "安装说明只写系统名称、安装方式和权限，删除文件名、开发和构建细节",
                 "Unsafe install": "不要指示用户跳过系统安全警告",
-                "Mixed modes": "照材料写同一个露营清单搜索任务，依次让读者手动选 Guide、Dry-run、Background，三者不能混淆",
+                "Mixed modes": "以周末露营清单为例，先手动选 Guide 指出位置，再手动选 Dry-run 预演，最后手动选 Background 重新发送指令实际输入，不能自动提交",
                 "Thin article": "正文过短，补足每一步的具体操作和结果解读，应用教程至少写满 700 个汉字",
                 "Short section": "导语至少 40 字，每节至少 70 字，逐节补充不同的操作信息",
                 "Step format": "steps 必须是五至七个不同的中文字符串组成的数组，每步至少 45 字",

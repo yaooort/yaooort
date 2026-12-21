@@ -334,7 +334,7 @@ TASKS = {
         "打开 Dubbing，点 New project，拖入视频。中文稿选 Translated SRT，跳过听写和翻译。英文原稿才选 Original SRT。"
         "目标语言选中文，点 Prepare project。Cast 里选有授权的已保存音色，预览前看 Review generation 再点 Start generation。"
         "在 Transcript 缩短一句，例如把“请移动鼠标并点击右上角的保存按钮”改成“点右上角保存”。改词后选 Regenerate changed，复用数量看实际计划。"
-        "Preview 试听，Export 选 MP4，Default Track 选中文。别把跳转按钮当作生成按钮。"
+        "Preview 试听，Export 选 MP4，Default Track 选中文。排错只讲字幕选错和导出音轨选错。"
     ),
 }
 
@@ -594,6 +594,13 @@ def sections(f):
             raise ValueError("Invalid guide")
         links.append(f"[{path.rsplit('/', 1)[-1][:-3]}]({url}/blob/{f['tag']}/{path})")
     directions = " · ".join(links)
+    if (f["repo"], f["tag"]) == ("walidboulanouar/freefall", "v0.3.0"):
+        directions += (
+            "\n\n| 手动选择的模式 | 发指令后看哪里 |\n| --- | --- |"
+            "\n| Guide | 看它标出的是搜索框还是旁边的按钮。这里只指位置。 |"
+            "\n| Dry-run | 核对准备做的动作。预演完，搜索框里应该还是空的。 |"
+            "\n| Background | 重新发指令，检查实际填入的字。动鼠标不会让它停下，要在一秒内连按两次 Esc。 |"
+        )
     if f.get("screenshot"):
         pic = filename(f)
         path = f["screenshot"]["path"]

@@ -60,6 +60,43 @@ class Daily(unittest.TestCase):
             (d / "index.json").write_text(json.dumps({"2026-12-09": {}, "2026-12-20": {}, DAY: {}}))
             self.assertEqual(list(collect.stored(d, datetime.fromisoformat(DAY).date())), ["2026-12-20"])
 
+    def test_reuse_only_unchanged_scheduled_drafts(self):
+        fact = {"repo": "sample/notes", "tag": "v1.0", "screenshot": {"sha256": "original"}}
+        story = {
+            "scheduled": True,
+            "modes": {"ai": "model", "tool": "basic"},
+            "revisions": practical.REVISION,
+            "subjects": {"ai": fact, "tool": {"repo": "demo/demo"}},
+            "files": {"ai": DAY + "/ai-notes.md", "tool": DAY + "/tool-demo.md"},
+        }
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, SCHEDULE):
+            folder = Path(tmp)
+            (folder / DAY).mkdir()
+            for origin, material, reuse in (
+                (True, fact, True),
+                (False, fact, False),
+                (True, fact | {"tag": "v1.1"}, False),
+                (True, fact | {"screenshot": {"sha256": "other"}}, False),
+            ):
+                (folder / "index.json").write_text(json.dumps({DAY: story | {"scheduled": origin}}))
+                for name in story["files"].values():
+                    (folder / name).touch()
+                saved = collect.stored(
+                    folder, datetime.fromisoformat(DAY).date(), story["subjects"] | {"ai": material}
+                )
+                self.assertEqual(DAY in saved, reuse)
+                self.assertEqual((folder / story["files"]["ai"]).exists(), reuse)
+                self.assertFalse((folder / story["files"]["tool"]).exists())
+
+    def test_restore_omitted_field_for_same_article_only(self):
+        previous = json.dumps({"title": "原题", "result": "检查录屏", "limits": "旧说明"})
+        update = {"title": "原题", "limits": "新说明"}
+        self.assertEqual(
+            write.complete_revision(update.copy(), previous, {}), update | {"result": "检查录屏"}
+        )
+        other = {"title": "另一话题"}
+        self.assertNotIn("result", write.complete_revision(other, previous, {}))
+
     def test_prices_use_store_panel_and_not_reference_or_coupon(self):
         html = '极摩客 EVO-X2 Ryzen AI Max+ 395/128GB/2TB 参考报价 ￥15799 <dl class="price__b2c">在售电商： 京东 ¥20999</dl>'
         self.assertEqual(sources.offer("395", html, DAY)["cny"], 20999)

@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 import ai
 import apps
 import qwen4
+from practical import current_version
 from sources import Radar
 
 REPO = "yaooort/yaooort"
@@ -155,15 +156,35 @@ def hardware(used, articles, now, day):
     return ai.select(Radar(day).load(), used, articles)
 
 
-def stored(folder, day):
+def stored(folder, day, subjects=None):
     state = folder / "index.json"
     history = json.loads(state.read_text()) if state.exists() else {}
-    # Keep a rolling window for star deltas, never replay a manual preview on a scheduled run.
+    # Keep scheduled retries separate from manual previews and old revisions.
+    today = str(day)
+    prior = history.get(today, {})
+    keep = set()
+    if subjects and os.getenv("GITHUB_EVENT_NAME") == "schedule" and prior.get("scheduled"):
+        for kind, facts in subjects.items():
+            name = prior.get("files", {}).get(kind, "")
+            if (
+                current_version(prior, kind)
+                and prior.get("subjects", {}).get(kind) == facts
+                and re.fullmatch(rf"{today}/{kind}-[a-z0-9-]+\.md", name)
+                and (folder / name).is_file()
+            ):
+                keep.add(kind)
     history = {
         stamp: data for stamp, data in history.items() if 1 <= (day - date.fromisoformat(stamp)).days <= 8
     }
+    if keep:
+        history[today] = {
+            field: {k: prior[field][k] for k in keep} for field in ("subjects", "files", "revisions", "modes")
+        }
     for path in folder.glob("*/*.md"):
-        if path.parent.name not in history:
+        if path.parent.name == today:
+            if path.relative_to(folder).as_posix() not in history.get(today, {}).get("files", {}).values():
+                path.unlink()
+        elif path.parent.name not in history:
             path.unlink()
     state.write_text(json.dumps(history, ensure_ascii=False))
     return history
@@ -189,7 +210,12 @@ def collect(folder, day):
     used = {item["id"] for data in history.values() for item in data["subjects"].values()}
     articles = "\n".join(p.read_text() for p in Path("blog/posts").glob("*.md")).lower()
     used.update(re.findall(r'^oorttopic: "([^"]+)"$', articles, re.MULTILINE))
-    result = {"subjects": {}, "stars": {}, "issues": []}
+    result = {
+        "subjects": {},
+        "stars": {},
+        "issues": [],
+        "scheduled": os.getenv("GITHUB_EVENT_NAME") == "schedule",
+    }
     radar = Radar(str(day)).load()
     pool, daily = apps.discovery(radar, day, trending)
     ranked, result["stars"] = apps.candidates(pool, daily, radar, day, history, used, articles)
