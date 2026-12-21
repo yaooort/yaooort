@@ -160,6 +160,8 @@ jobs:
           python3 .github/drafts/publish.py stage
 
       - name: 用原博客构建，校验文章、广告、RSS、结构化数据与站点地图
+        env:
+          NODE_OPTIONS: '--max-old-space-size=4096'
         run: |
           npm install --global pnpm@8.15.9
           pnpm install --frozen-lockfile

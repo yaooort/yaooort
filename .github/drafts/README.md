@@ -1,36 +1,40 @@
-# Oort 每日 AI 和 Rust
+# Oort 每日 AI 应用和开源软件
 
-[运行历史、采集摘要和草稿下载](https://github.com/yaooort/yaooort/actions/workflows/draft-week.yml)
+[在 GitHub Actions 查看采集摘要、示例检查和草稿](https://github.com/yaooort/yaooort/actions/workflows/draft-week.yml)
 
-2026-12-20 的预览没有发布。从北京时间 2026-12-21 起，计划每天 08:17 采集，一篇 AI、一篇 Rust。12:17 和 18:17 再检查，已有两篇就退出。调度可能延迟。保留原工作流文件名用于查找之前的草稿记录，七天自动停用已取消。
+每天按北京时间 08:17 计划采集一篇 AI 应用和一篇开源软件，12:17 和 18:17 再查当天是否已经发布。GitHub 调度可能延迟。沿用原工作流文件名和首日文章地址。
 
-## 如何预览和暂停
+## 选题
 
-- 在主分支点 **Run workflow** 只生成草稿和构建预览，手动重跑也不能发布。勾选 `check_only` 只采集、试跑，跳过写稿和构建。当日两篇已入库时不会再生成。
-- [仓库变量](https://github.com/yaooort/yaooort/settings/variables/actions) `OORT_PUBLISH` 设成 `off` 可以暂停发布，继续采集和写稿。删除该变量恢复定时发布。要同时停止采集，可在 Actions 中停用本工作流。无需修改博客主题。
-- 运行摘要列出数据源、返回记录数及错误。`oort-drafts-*` 里有 Markdown、当次 `sources.json` 和滚动 `index.json`，保留 30 天。仓库为公开仓库，具备读取权限的登录用户也能下载。草稿没有进入网站。
-- 仅采集步骤有只读 GitHub 令牌。模型步骤只接收 [Actions Secret](https://github.com/yaooort/yaooort/settings/secrets/actions) `OPENAI_API_KEY` 和变量 `OPENAI_BASE_URL`、`OPENAI_MODEL`。使用 HTTPS OpenAI 兼容的 `/chat/completions` 接口。模型失败可重试一次。不要在变量或提交里写密钥。
+- **AI 应用**优先查最近 21 天正式发布的新功能。读取 GitHub 全语言趋势榜、AI 主题、近 60 天创建的项目、轮换的应用专题和常用 AI 软件仓库。综合正式版发布时间、社区提及、日增星标和趋势信号排序。排除归档、分叉、未识别出支持的开源许可、开发库和纯维护记录。按同一版本的发布说明和使用指南，挑一件读者能实际完成的事。资料不足时再考虑同模型硬件对比或 GGUF 下载选择。
+- **开源软件**不限制编程语言，已审核的示例中优先选 AI 工具。在 GitHub 托管的 Ubuntu ARM64 运行器上安装软件并执行两组操作。对照输入，解释具体结果、节省的步骤和容易弄错的地方。所有候选均运行失败时保留草稿。去重后如果没有合适的实操项目，可以另选一个不同的近期 AI 应用，按官方资料写使用指南，不编造运行输出。
+- **文章写法**从读者手里的文件或要完成的事写起。应用指南给出三至五个连续步骤，最后提供核对结果的办法。软件实操只放必要的安装命令、样例、操作与结果。机器规格、容器、编译器、运行编号和退出状态留在后台。每篇都生成独立的标题、摘要、标签、规范网址和一条标明广告的 DemuxHUB 链接。
 
-## 来源与选题
+## 数据和验证
 
-| 用途 | 每次采集的范围 |
+应用候选由 `apps.py` 整理。只把公开变更说明和相应版本的使用说明作为写作参考。模型不能提供执行命令或修改原始输出。历史仓库 ID、已发文章里的项目链接、旧 Rust 标签和八天采集记录共同去重。新文章文件名前缀为 `ai-` 和 `tool-`，查重时仍识别已有的 `rust-` 文章。
+
+`recipes.py` 维护操作样例。新增软件时写明仓库、安装包、可复现的样例、两个操作、输出检查和适用范围。运行器只在构建镜像时从 Debian 安装软件。示例在断网、非特权、只读根文件系统的容器中运行，临时目录可写，限制两核。运行容器不接触宿主机目录、模型密钥和 GitHub 凭据。运行结果与当前工作流、项目、命令及预期片段相符才写稿。命令或输出被修改后无法通过发布检查。
+
+模型和硬件参考数据仍从 Hugging Face、Hacker News、V2EX、Linux.do、Reddit、NVIDIA 论坛、Local AI Registry、LocalMaxxing、AMD-Pro-Bench 与 GPUwerk 等来源采集。硬件要求同模型、同量化、同引擎，排除多卡和推测解码，列出负载差异和第三方来源。京东、淘宝商品页优先。无法读取时查中关村在线的电商栏或虎窝淘的在售报价。无标价就剔除，公开标价不代表成交价。资料不足时不拼凑横评。
+
+## 预览与暂停
+
+在主分支选择 **Run workflow**。手动运行只预览，不发布。
+
+| 选项 | 用法 |
 | --- | --- |
-| AI 选题 | Hugging Face 热门、Qwen、GGUF 榜单和下载量，Hacker News、NVIDIA Developer Forums、V2EX、Linux.do、Reddit 的 LocalLLaMA、LocalLLM 和 StrixHalo，另读 llama.cpp 更新。Reddit 或 Linux.do 访问受限时尝试 HN 近 30 天指向原站的链接。 |
-| 跑分 | Local AI Registry 用于筛选平台覆盖面。LocalMaxxing 按平台抓公开运行记录。AMD-Pro-Bench、GPUwerk 查模型索引和相关测试链接。只将带完整输入、输出、上下文和来源的匹配记录写进表格。 |
-| 国内价格 | 目前跟踪 RTX 5090 32GB 单卡、DGX Spark、极摩客 EVO-X2 395 和 Mac Studio M5 Ultra。京东、淘宝公开商品页优先，无法读取时取中关村在线的在售电商栏、虎窝淘的淘宝在售价。什么值得买的讨论仅作热度信号。无有效标价就剔除该配置。采集日不代表商家更新日，标价不等于结算价格，不推算优惠。 |
-| AI 工具与模型部署 | 对比资料不足时，从 Ollama、vLLM、SGLang、Transformers 等项目的 GitHub 正式版查最近三周内的更新，核对已合并 PR 的说明。也可从 Hugging Face 核对 GGUF 的上游模型、提交、分片数和字节数，附下载与校验示例。 |
-| Rust | GitHub Trending Rust、仓库搜索、昨日和上周 Star 快照、crates.io 下载榜及新包、Lobsters 和 This Week in Rust。按可运行性、增量、提及和下载量筛选。不把累计下载或星标当成当日新增。 |
+| 默认 | 当天尚未发布时采集、写稿和构建。当天已有两篇就跳过。 |
+| `fresh_preview` | 当天已发布也可以试写新选题。预览保存在单独的 `oort-preview-*` 制品中，不进入次日去重历史。 |
+| `check_only` | 只采集和验证操作，跳过模型和站点构建。 |
+| `verify_examples` | 增加独立的检查任务，逐一安装和试跑全部收录示例。当天已有文章时单独勾选即可只检查示例。 |
 
-同一张硬件表要求模型 ID、量化和引擎一致，batch 为 1，排除异构多卡、开启推测解码及输入输出不完整的记录。优先匹配负载。发布时保留构建版本、权重来源、时间、后端与不同负载的限制，不能据此断言硬件性能倍数。第三方跑分由原作者提交。`market.py` 和 `qwen4.py` 仅保留早期稿件的回归样本，不参加每日选题。
+[仓库变量](https://github.com/yaooort/yaooort/settings/variables/actions) `OORT_PUBLISH` 设为 `off` 可暂停发布。删除该变量恢复定时发布。需要停掉采集时可停用工作流。模型步骤只读取 `OPENAI_BASE_URL`、`OPENAI_MODEL` 和 [Actions Secret](https://github.com/yaooort/yaooort/settings/secrets/actions) `OPENAI_API_KEY`。接口使用 HTTPS，拒绝重定向，校验未通过时会重试一次。不要把密钥写进源码或普通变量。
 
-Rust 在 GitHub 托管的 `ubuntu-24.04-arm` 运行器上使用 Debian 容器。命令行示例在 `experiment.py`，库示例在 `rustlib.py`。命令行工具从 Debian 安装。库从 Debian 安装源包后核对仓库与版本，用固定示例或 docs.rs 中符合限制的函数名生成测试，离线编译。不给运行容器网络、密钥、仓库写入或宿主机挂载权限。容器演示限制 2 核。只有实际退出成功且输出符合条件的候选才会写稿，不运行 README、评论或模型返回的任意命令。文章区分容器实际环境和读者本地复现方式。
+## 上线
 
-## 去重和上线
+草稿制品保留 30 天，包含 Markdown、`sources.json` 与滚动 `index.json`。仓库公开，制品中不要存放私人资料。手动预览和正式采集独立。发布前用临时副本检查原博客构建、唯一标题、摘要、Open Graph、Twitter Card、BlogPosting、RSS、站点地图和广告。任一篇证据不完整、内容过短或只有基础稿时都不会发布。
 
-采集读取已发布的 `oortTopic`、旧文和前八天的索引。硬件与 GGUF 按模型去重，工具更新按项目和版本，Rust 按 GitHub 仓库 ID。手动预览与正式采集相互独立，定时任务会重新核对当天数据。当天已发布时不再提交，遇到半套文章则停止并提示检查。
+只有日期符合且允许发布的首次定时任务能获得写权限。一次快进推送增加两个 Markdown 文件并更新站点地图，随后等待 Vercel 上线。当天只有半套文章时停止检查，避免意外覆盖。若推送成功后线上验证超时，应核对部署状态，补跑不会覆盖已有文章。
 
-两篇都先存为 `draft: true`。单独的构建副本移除审阅标记和重复的一级标题，校验真实页面的规范 URL、描述、Open Graph、Twitter Card、BlogPosting、RSS、站点地图和唯一的 DemuxHUB 广告。只给新生成的文章插入明示广告，链接带 `rel="sponsored nofollow noopener"`。模型失败的基础稿或证据不完整的文章留在制品中，发布任务不会部分写入。
-
-只有定时任务首次执行、日期正确、两篇通过构建且未关闭发布时，独立作业才获得 `contents: write`。只新增两个 `blog/posts/YYYY-MM-DD-*.md` 并生成 `blog/.vuepress/public/sitemap.xml`，一次快进推送至 main。现有 Vercel Git 集成负责部署，随后轮询两篇文章、RSS 和站点地图。若推送成功但线上检查超时，先核查 Vercel 状态和对应提交，补跑不会覆盖已有文件。
-
-本地验证用 `python3 -B -m unittest discover -s .github/drafts` 和 `actionlint .github/workflows/draft-week.yml`。
+本地执行 `python3 -B -m unittest discover -s .github/drafts` 和 `actionlint .github/workflows/draft-week.yml` 检查。
