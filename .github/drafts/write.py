@@ -10,9 +10,11 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import ai
+import apps
 import qwen4
 from collect import FIRST
 from practical import (
+    APP_FIELDS,
     REVISION,
     STYLE,
     brief,
@@ -78,6 +80,8 @@ def model_copy(facts, excerpt, retry=""):
         evidence = {"name": facts["name"], "materials": material}
         if facts.get("story") == "app":
             evidence = {k: facts[k] for k in ("name", "tag", "stamp", "description", "release", "guide")}
+            evidence["installers"] = facts.get("installers", [])
+            evidence["comparison"] = apps.COMPARISONS.get(facts["repo"], ())[:2]
         elif "trial" in facts:
             demo = DEMOS[facts["name"]]
             evidence.update(name=demo.product, task=demo.task, notes=demo.notes, headings=headings)
@@ -122,15 +126,17 @@ def model_copy(facts, excerpt, retry=""):
             raise ValueError("Unexpected answer")
         answer = json.loads(text)
         try:
+            keys = ("purpose", "method", "limits")
             if facts.get("story") == "app":
+                keys = APP_FIELDS
                 steps = answer.pop("steps")
                 if isinstance(steps, list) and all(isinstance(step, str) for step in steps):
                     steps = [checked_step(step) for step in steps]
                 if (
                     not isinstance(steps, list)
-                    or not 3 <= len(steps) <= 5
+                    or not 5 <= len(steps) <= 7
                     or not all(
-                        isinstance(step, str) and len(step.strip()) >= 16 and re.search(r"[一-鿿]", step)
+                        isinstance(step, str) and len(step.strip()) >= 45 and re.search(r"[一-鿿]", step)
                         for step in steps
                     )
                     or len(set(steps)) != len(steps)
@@ -138,7 +144,7 @@ def model_copy(facts, excerpt, retry=""):
                     raise ValueError("Step format")
                 answer["steps"] = [step.replace("`", "").replace("；", "。").strip() for step in steps]
                 answer["method"] = "".join(answer["steps"])
-            for k in ("title", "summary", "lead", "purpose", "method", "limits"):
+            for k in ("title", "summary", "lead", *keys):
                 if not isinstance(answer[k], str):
                     raise TypeError("Expected text")
                 answer[k] = answer[k].replace("`", "").replace("；", "。").strip()
@@ -155,7 +161,7 @@ def model_copy(facts, excerpt, retry=""):
                             answer[k] = answer[k].replace(row["cmd"], "上面的命令")
             if facts.get("id") == qwen4.TOPIC:
                 answer["title"], answer["summary"] = qwen4.metadata(facts)
-            answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
+            answer["sections"] = [[h, answer[k]] for h, k in zip(headings, keys, strict=True)]
             if len(answer["lead"]) < 10 or not re.search(r"[。！？][”’]?$", answer["lead"]):
                 raise ValueError("Expected Chinese prose")
             check_depth(answer, facts)
@@ -168,9 +174,10 @@ def model_copy(facts, excerpt, retry=""):
             # Only disclose fixed validator codes, never log any part of the provider response.
             reasons = {
                 "Expected Chinese prose": "中文段落",
-                "Thin article": "正文过短，补足每一步的具体操作和结果解读，至少写满 350 个汉字",
-                "Short section": "三节太短或有重复，请在用途和核对部分各写完整一段",
-                "Step format": "steps 必须是四个不同的中文字符串组成的数组，每步至少 40 字",
+                "Thin article": "正文过短，补足每一步的具体操作和结果解读，应用教程至少写满 700 个汉字",
+                "Short section": "导语至少 40 字，每节至少 70 字，逐节补充不同的操作信息",
+                "Step format": "steps 必须是五至七个不同的中文字符串组成的数组，每步至少 45 字",
+                "Missing intro": "开头写明软件名称和具体用途",
                 "Unknown control": "提到了原文没有的操作入口，只保留资料可核对的实际步骤",
                 "Overclaim": "没有证据保证准确率或功能生效，改写成读者可对照的操作",
                 "Off-topic copy": "偏离使用场景或包含后台说明",
@@ -188,6 +195,8 @@ def model_copy(facts, excerpt, retry=""):
                 "purpose",
                 "method",
                 "steps",
+                "install",
+                "result",
                 "limits",
             ):
                 label = "缺少 " + exc.args[0]
@@ -281,6 +290,8 @@ def render(day, kind, f, copy, mode):
         if f.get("story"):
             default, desc, tags = ai.metadata(f)
             if f["story"] == "app":
+                if label := apps.use_case(f):
+                    tags.append(label)
                 if f["name"].lower() not in title.lower():
                     title = f["name"] + " · " + title
                 if f["name"].lower() not in description.lower():
@@ -292,6 +303,10 @@ def render(day, kind, f, copy, mode):
             title, description = qwen4.metadata(f)
     banner = "/img/home-bg/7.jpeg" if kind == "ai" else "/img/home-bg/5.jpg"
     image = "https://www.yaooort.com" + banner
+    alt = title
+    if f.get("screenshot"):
+        image = "https://www.yaooort.com" + apps.image_url(f)
+        alt = f["name"] + " 软件界面"
     schema = {
         "image": image,
         "@context": "https://schema.org",
@@ -325,17 +340,29 @@ def render(day, kind, f, copy, mode):
         "head": [
             ["link", {"rel": "canonical", "href": url}],
             ["meta", {"property": "og:image", "content": image}],
+            ["meta", {"property": "og:image:alt", "content": alt}],
             ["meta", {"property": "og:type", "content": "article"}],
             ["meta", {"property": "og:title", "content": title}],
             ["meta", {"property": "og:url", "content": url}],
             ["meta", {"property": "og:locale", "content": "zh_CN"}],
-            ["meta", {"name": "twitter:card", "content": "summary"}],
+            [
+                "meta",
+                {
+                    "name": "twitter:card",
+                    "content": "summary_large_image" if f.get("screenshot") else "summary",
+                },
+            ],
+            ["meta", {"name": "twitter:image", "content": image}],
+            ["meta", {"name": "twitter:image:alt", "content": alt}],
             ["meta", {"name": "twitter:title", "content": title}],
             ["meta", {"name": "twitter:description", "content": description}],
             ["meta", {"property": "og:description", "content": description}],
             ["script", {"type": "application/ld+json"}, json.dumps(schema, ensure_ascii=False)],
         ],
     }
+    if f.get("screenshot"):
+        metadata["oortScreenshot"] = apps.image_url(f)
+        metadata["oortImageHash"] = f["screenshot"]["sha256"]
     rows = [f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in metadata.items()]
     status = (
         "开源软件使用示例"
@@ -361,11 +388,16 @@ def render(day, kind, f, copy, mode):
         body.extend(["", f"## {n}. {heading}"])
         if block:
             body.extend(["", block])
-        if f.get("story") == "app" and n == 2 and copy.get("steps"):
+        if f.get("story") == "app" and n == 3 and copy.get("steps"):
             for i, step in enumerate(copy["steps"], 1):
                 body.extend(["", f"{i}. {prose(step)}"])
         elif paragraph:
-            body.extend(["", prose(paragraph)])
+            if f.get("story") == "app":
+                paragraph = re.sub(r"([。！？])(?=.{55})", r"\1\n", prose(paragraph), count=1)
+                for part in paragraph.splitlines():
+                    body.extend(["", part])
+            else:
+                body.extend(["", prose(paragraph)])
     intro = "不想在本地常驻模型，" if kind == "ai" else "想在自己的工具里使用大模型，"
     body.extend(
         [

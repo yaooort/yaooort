@@ -278,24 +278,25 @@ class Trial(unittest.TestCase):
             self.assertTrue(practical.current_version(json.loads(state.read_text())[day], "ai"))
 
     def test_rank_by_fresh_stars_and_skip_repo_id(self):
-        html = b'<article><h2><a href="/BurntSushi/ripgrep"></a></h2>1,030 stars today</article>'
+        html = b'<article><h2><a href="/sample/reader"></a></h2>1,030 stars today</article>'
         item = {
-            "full_name": "BurntSushi/ripgrep",
+            "full_name": "sample/reader",
             "id": 42,
+            "created_at": "2026-11-20",
             "language": "Rust",
             "stargazers_count": 3000,
             "archived": False,
             "fork": False,
-            "description": "Database",
+            "description": "AI desktop PDF reader",
         }
         daily = collect.trending(html.decode())
         self.assertEqual(daily[item["full_name"]], 1030)
         item["license"] = {"spdx_id": "MIT"}
         for key in ("rust:42", "tool:42", "ai:app-42"):
-            a, t, stats = apps.candidates(
+            a, stats = apps.candidates(
                 {item["full_name"]: item}, daily, sources.Radar("2026-12-21"), collect.FIRST, {}, {key}, ""
             )
-            self.assertFalse(a or t)
+            self.assertFalse(a)
             self.assertEqual(stats, {"42": 3000})
 
 

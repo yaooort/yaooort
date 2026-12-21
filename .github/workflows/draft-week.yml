@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       check_only:
-        description: 只检查采集和软件实操，不写稿、不发布
+        description: 只检查采集和截图，不写稿、不发布
         type: boolean
         default: false
       fresh_preview:
@@ -75,19 +75,18 @@ jobs:
 
       - name: 检查去重、价格匹配和发布保护
         if: steps.window.outputs.day != ''
-        run: python3 -m unittest discover -s .github/drafts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/screenshots"
+          "$RUNNER_TEMP/screenshots/bin/python" -m pip install --only-binary=:all: --no-deps Pillow==12.2.0
+          "$RUNNER_TEMP/screenshots/bin/python" -m unittest discover -s .github/drafts
 
       - name: 读取历史、搜索公开来源并去重
         if: steps.window.outputs.day != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/drafts/collect.py
+        run: '"$RUNNER_TEMP/screenshots/bin/python" .github/drafts/collect.py'
 
-      - name: 安装开源软件，隔离运行两组操作并核对结果
-        if: steps.window.outputs.day != ''
-        run: python3 .github/drafts/experiment.py
-
-      - name: 传递筛选后的数据和实跑结果
+      - name: 传递应用资料与已验证的截图信息
         id: capture
         if: steps.window.outputs.day != ''
         run: |
@@ -117,7 +116,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: 还原去重记录并载入本次实跑结果
+      - name: 还原去重记录并核对两张项目截图
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ needs.research.outputs.source }}
@@ -134,6 +133,7 @@ jobs:
           (folder/'sources.json').write_text(json.dumps(sources,ensure_ascii=False,indent=2))
           collect.restore(folder/'current')
           collect.stored(folder/'current',collect.date.fromisoformat(os.environ['DRAFT_DAY']))
+          collect.save_screens(folder/'current',os.environ['DRAFT_DAY'],payload[0])
           PY
 
       - name: 生成中文草稿、SEO 和自有广告
@@ -168,7 +168,7 @@ jobs:
           pnpm build
           python3 .github/drafts/publish.py verify
 
-      - name: 仅定时任务传递已校验的制品
+      - name: 仅定时任务传递已校验的图文
         if: github.event_name == 'schedule' && github.run_attempt == '1' && vars.OORT_PUBLISH != 'off'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -178,7 +178,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: 北京时间 2026-12-21 起仅定时任务发布，检查 Vercel 线上页面
+    name: 北京时间 2026-12-22 起仅定时任务发布，检查 Vercel 线上页面
     needs: [research, drafts]
     if: >-
       github.event_name == 'schedule' && github.run_attempt == '1' &&
@@ -199,12 +199,14 @@ jobs:
           name: oort-verified-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/verified
 
-      - name: 复查日期、正文、唯一性，仅暂存两篇新文章和站点地图
+      - name: 复查日期、正文、唯一性，仅暂存文章、截图和站点地图
         run: |
           echo "WEEK_DIR=$RUNNER_TEMP/verified" >> "$GITHUB_ENV"
           WEEK_DIR="$RUNNER_TEMP/verified" python3 .github/drafts/publish.py ready
           git add -- "blog/posts/$DRAFT_DAY-ai-"*.md "blog/posts/$DRAFT_DAY-tool-"*.md blog/.vuepress/public/sitemap.xml
-          test "$(git diff --cached --name-only | wc -l)" -eq 3
+          git add -- "blog/.vuepress/public/img/in-post/$DRAFT_DAY/"
+          test "$(git diff --cached --name-only | wc -l)" -eq 5
+          test "$(git diff --cached --name-only --diff-filter=A -- "blog/.vuepress/public/img/in-post/$DRAFT_DAY/" | wc -l)" -eq 2
           test "$(git diff --cached --name-only --diff-filter=A -- blog/posts | wc -l)" -eq 2
           git diff --cached --check
           git config user.name 'yaooort'

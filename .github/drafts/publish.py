@@ -1,5 +1,6 @@
 """Validate the pair in a read-only build. Only a scheduled job can commit new articles."""
 
+import hashlib
 import json
 import os
 import re
@@ -13,9 +14,11 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 from zoneinfo import ZoneInfo
 
-from practical import BACKSTAGE, DEVELOPER_COPY, current_version, layout
+import apps
+from practical import APP_MINIMUM, BACKSTAGE, DEVELOPER_COPY, current_version, layout
 
-START = date(2026, 12, 21)
+START = date(2026, 12, 22)
+ASSETS = Path("blog/.vuepress/public")
 BASE = "https://www.yaooort.com"
 AD = "https://demuxhub.com/"
 POSTS = Path("blog/posts")
@@ -38,7 +41,7 @@ def window(day, env, now):
         and env.get("OORT_PUBLISH", "").lower() != "off"
         and day == str(now.date())
         and now.date() >= START
-        and now.hour >= 8
+        and (now.hour, now.minute) >= (8, 17)
     )
 
 
@@ -102,39 +105,43 @@ def pair(folder, day):
     repos = [
         subject["repo"].lower() for subject in data["subjects"].values() if subject.get("story") == "app"
     ]
-    require(len(repos) == len(set(repos)), "Duplicate application")
+    require(len(set(repos)) == len(KINDS), "Two distinct software guides required")
     result = {}
     for kind in KINDS:
         require(current_version(data, kind), "Basic or outdated draft cannot be published")
         fact = data["subjects"][kind]
         require(fact["id"].startswith(kind + ":"), "Category mismatch")
-        if fact.get("story") == "app":
-            require(
-                fact["id"].startswith(kind + ":app-")
-                and fact.get("checked") == day
-                and len(fact.get("guide", "")) >= 240
-                and len(fact.get("release", "")) >= 45
-                and 0 <= (date.fromisoformat(day) - date.fromisoformat(fact["stamp"])).days <= 21,
-                "Missing application sources",
-            )
-        elif kind == "ai":
-            require(
-                fact.get("story") in ("compare", "gguf") and fact.get("checked") == day,
-                "Stale AI evidence",
-            )
-        else:
-            require(fact["trial"]["run"] == os.environ["GITHUB_RUN_ID"], "Stale CLI receipt")
+        require(
+            fact["id"].startswith(kind + ":app-")
+            and fact.get("checked") == day
+            and len(fact.get("guide", "")) >= 900
+            and 0 <= (date.fromisoformat(day) - date.fromisoformat(fact["created"])).days <= apps.PROJECT_DAYS
+            and len(fact.get("release", "")) >= 45
+            and 0 <= (date.fromisoformat(day) - date.fromisoformat(fact["stamp"])).days <= 21
+            and fact.get("screenshot"),
+            "Missing application sources or screenshot",
+        )
         src = data["files"][kind]
         require(re.fullmatch(rf"{day}/{kind}-[a-z0-9-]+\.md", src), "Invalid file")
         raw = (folder / src).read_text()
         for _, block in layout(fact):
             require(block in raw, "Evidence changed")
         doc = public(raw, day, kind, fact["id"])
-        if fact.get("story") == "app":
-            require("```" not in doc and "实测" not in doc, "Unexpected execution claim")
-            require(3 <= len(re.findall(r"(?m)^\d+\. ", doc)) <= 5, "Missing walkthrough")
-        meta, _ = fields(doc)
+        require("```" not in doc and "实测" not in doc, "Unexpected execution claim")
+        meta, text = fields(doc)
+        require(5 <= len(re.findall(r"(?m)^\d+\. ", text)) <= 7, "Missing walkthrough")
+        require(text.count("\n## ") == 5 and len(re.findall("[一-鿿]", text)) >= APP_MINIMUM, "Thin tutorial")
         require(src == f"{day}/{meta['slug']}.md", "File and URL mismatch")
+        path = apps.filename(fact)
+        local = "./screens/" + path
+        require(
+            text.count("](" + local + ")") == 1
+            and meta.get("oortScreenshot") == apps.image_url(fact)
+            and meta.get("oortImageHash") == fact["screenshot"]["sha256"],
+            "Missing article image",
+        )
+        apps.check_image(fact, (folder / day / "screens" / path).read_bytes())
+        doc = doc.replace("](" + local + ")", "](" + apps.image_url(fact) + ")")
         result[POSTS / f"{day}-{Path(src).name}"] = doc
     return result
 
@@ -150,6 +157,11 @@ def stage(folder, day):
             "Repeated topic or title",
         )
     for file, doc in docs.items():
+        meta, _ = fields(doc)
+        image = ASSETS / meta["oortScreenshot"].lstrip("/")
+        image.parent.mkdir(parents=True, exist_ok=True)
+        with image.open("xb") as out:
+            out.write((folder / day / "screens" / image.name).read_bytes())
         with file.open("x") as out:
             out.write(doc)
 
@@ -162,10 +174,13 @@ class Inspect(HTMLParser):
         self.schemas = []
         self.jsonld = False
         self.ads = []
+        self.images = []
         self.h1 = 0
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag == "img" and a.get("alt"):
+            self.images.append(a.get("src"))
         if tag == "h1":
             self.h1 += 1
         if tag == "meta":
@@ -194,12 +209,18 @@ def check_page(page, meta):
     parsed = Inspect()
     parsed.feed(page)
     url = address(meta)
+    image = meta["oortScreenshot"]
+    require(image in parsed.images, "Screenshot missing from article")
     require(parsed.h1 == 1 and parsed.canon == [url], "Expected a single H1 and canonical URL")
     require(
         parsed.meta.get("description") == meta["description"]
         and parsed.meta.get("og:url") == url
         and parsed.meta.get("og:title") == meta["title"]
-        and parsed.meta.get("twitter:card") == "summary",
+        and parsed.meta.get("og:description") == meta["description"]
+        and parsed.meta.get("twitter:description") == meta["description"]
+        and parsed.meta.get("twitter:title") == meta["title"]
+        and parsed.meta.get("og:image") == parsed.meta.get("twitter:image") == BASE + image
+        and parsed.meta.get("twitter:card") == "summary_large_image",
         "SEO tags not rendered",
     )
     require(
@@ -208,6 +229,8 @@ def check_page(page, meta):
             and s["url"] == url
             and s["headline"] == meta["title"]
             and s["datePublished"] == meta["date"]
+            and s["image"] == BASE + image
+            and s["description"] == meta["description"]
             for s in parsed.schemas
         ),
         "BlogPosting not rendered",
@@ -215,7 +238,7 @@ def check_page(page, meta):
     require(
         "待审草稿" not in page
         and len(parsed.ads) == 1
-        and "sponsored" in parsed.ads[0]
+        and {"sponsored", "nofollow", "noopener"}.issubset(parsed.ads[0])
         and "广告 · 自家服务" in page,
         "Ad or draft issue",
     )
@@ -246,7 +269,9 @@ def verify(folder, day):
         path = urlsplit(address(meta)).path
         require(path in links and path in paths, "Missing post in RSS or generated pages")
         check_page((DIST / path[1:] / "index.html").read_text(), meta)
-        print("Verified", address(meta))
+        picture = (DIST / meta["oortScreenshot"].lstrip("/")).read_bytes()
+        require(hashlib.sha256(picture).hexdigest() == meta["oortImageHash"], "Broken built image")
+        print("Verified", address(meta), meta["oortScreenshot"])
     require(len(paths) >= len(list(POSTS.glob("*.md"))), "Missing article in build")
     (folder / "sitemap.xml").write_bytes(sitemap(paths))
     print("Sitemap entries", len(paths) + 1)
@@ -283,6 +308,8 @@ def live(folder, day):
                 url = address(meta)
                 require(urlsplit(url).path in urls and url.encode() in site, "Deployment pending")
                 check_page(read(url).decode(), meta)
+                picture = read(BASE + meta["oortScreenshot"])
+                require(hashlib.sha256(picture).hexdigest() == meta["oortImageHash"], "Screenshot pending")
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
                 for meta in docs:
                     print(f"- [{meta['title']}]({address(meta)}) 已上线", file=out)
@@ -296,7 +323,11 @@ if __name__ == "__main__":
     task = sys.argv[1]
     day = os.environ["DRAFT_DAY"]
     if task == "due":
-        if due(day) or preview():
+        if os.getenv("GITHUB_EVENT_NAME") == "schedule" and not window(
+            day, os.environ, datetime.now(ZoneInfo("Asia/Shanghai"))
+        ):
+            print("Outside the scheduled publication window.")
+        elif due(day) or preview():
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print("day=" + day, file=out)
         else:

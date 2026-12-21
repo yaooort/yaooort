@@ -104,7 +104,7 @@ def trending(source):
     result = {}
     for block in re.findall(r"<article\b.*?</article>", source, re.DOTALL):
         link = re.search(r'<h2\b.*?href="/([\w.-]+/[\w.-]+)"', block, re.DOTALL | re.ASCII)
-        increase = re.search(r"([\d,]+)\s+stars? today", block)
+        increase = re.search(r"([\d,]+)\s+stars? (?:today|this week)", block)
         if link and increase:
             result[link[1]] = int(increase[1].replace(",", ""))
     return result
@@ -169,6 +169,17 @@ def stored(folder, day):
     return history
 
 
+def save_screens(folder, day, result):
+    # Re-fetch only the selected files, with a read-only token. Verify before storing.
+    radar = Radar(day)
+    for app in result["subjects"].values():
+        dest = folder / day / "screens" / apps.filename(app)
+        content = apps.contents(radar, app, app["screenshot"]["path"])
+        apps.check_image(app, content)
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        dest.write_bytes(content)
+
+
 def collect(folder, day):
     if day < FIRST:
         raise ValueError("Invalid date")
@@ -180,17 +191,13 @@ def collect(folder, day):
     used.update(re.findall(r'^oorttopic: "([^"]+)"$', articles, re.MULTILINE))
     result = {"subjects": {}, "stars": {}, "issues": []}
     radar = Radar(str(day)).load()
-    recent = [row["subjects"].get("ai", {}).get("story") for _, row in sorted(history.items(), reverse=True)]
     pool, daily = apps.discovery(radar, day, trending)
-    ranked, tools, result["stars"] = apps.candidates(pool, daily, radar, day, history, used, articles)
-    story, item = apps.choose(radar, ranked, tools)
+    ranked, result["stars"] = apps.candidates(pool, daily, radar, day, history, used, articles)
+    story, item = apps.choose(radar, ranked)
     if item:
         result["subjects"]["tool"] = item
     else:
-        result["issues"].append("没有符合去重要求的开源软件实操")
-    # Always look for a current AI application before considering model files or hardware.
-    if not story:
-        story = ai.select(radar, used, articles, recent)
+        result["issues"].append("没有资料充足且未重复的第二款近期 AI 应用")
     if story:
         result["subjects"]["ai"] = story
     else:

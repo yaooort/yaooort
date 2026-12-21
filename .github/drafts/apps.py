@@ -1,46 +1,23 @@
 """Discover recent end-user AI features and rank runnable open-source software, in any language."""
 
 import base64
+import hashlib
+import io
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from pathlib import Path
 from urllib.parse import urlencode
 
-from recipes import DEMOS
-
 API = "https://api.github.com"
-TRENDING = "https://github.com/trending?since=daily"
-# Seed projects also compete with newly discovered applications. No code is run from this list.
+TRENDING = "https://github.com/trending?since="
+PROJECT_DAYS = 365
+# Display names only. Every project competes on the same terms.
 PRODUCTS = {
     "anomalyco/hex": "Hex",
-    "n4ze3m/page-assist": "Page Assist",
-    "Mintplex-Labs/anything-llm": "AnythingLLM",
-    "CherryHQ/cherry-studio": "Cherry Studio",
-    "janhq/jan": "Jan",
-    "labring/FastGPT": "FastGPT",
-    "danny-avila/LibreChat": "LibreChat",
-    "onyx-dot-app/onyx": "Onyx",
-    "khoj-ai/khoj": "Khoj",
-    "lfnovo/open-notebook": "Open Notebook",
-    "ItzCrazyKns/Perplexica": "Perplexica",
-    "immich-app/immich": "Immich",
-    "Comfy-Org/ComfyUI": "ComfyUI",
-    "openai/whisper": "Whisper",
-    "chidiwilliams/buzz": "Buzz",
-    "cjpais/Handy": "Handy",
-    "docling-project/docling": "Docling",
-    "microsoft/markitdown": "MarkItDown",
-    "opendatalab/MinerU": "MinerU",
-    "infiniflow/ragflow": "RAGFlow",
-    "PaddlePaddle/PaddleOCR": "PaddleOCR",
-    "pot-app/pot-desktop": "Pot",
-    "ollama/ollama": "Ollama",
-    "mudler/LocalAI": "LocalAI",
-    "Open-LLM-VTuber/Open-LLM-VTuber": "Open-LLM-VTuber",
-    "langflow-ai/langflow": "Langflow",
-    "FlowiseAI/Flowise": "Flowise",
-    "ggml-org/whisper.cpp": "whisper.cpp",
+    "walidboulanouar/freefall": "Freefall",
+    "debpalash/VoiceStudio": "VoiceStudio",
 }
 LICENSE = re.compile(
     r"MIT|Apache-2.0|(?:A?GPL|LGPL)-[23]\.[01](?:-only|-or-later)?|BSD-[23]-Clause|MPL-2.0|EUPL-1.2|ISC|Unlicense"
@@ -52,9 +29,9 @@ AI = re.compile(
     re.I,
 )
 END_USER = re.compile(
-    r"desktop|browser|assistant|transcri|chat|knowledge base|productivity|subtitle|search engine|"
+    r"desktop|browser|assistant|transcri|dubbing|voice control|screen agent|computer.use|dictation|chat|knowledge base|productivity|subtitle|search engine|"
     r"workflow|image generation|text.to.speech|webui|web ui|pdf|meeting|translation|"
-    r"桌面|助手|翻译|知识库|转录|会议|字幕|办公",
+    r"桌面|助手|翻译|知识库|转录|会议|字幕|配音|办公",
     re.I,
 )
 EXCLUDE = re.compile(
@@ -64,7 +41,7 @@ EXCLUDE = re.compile(
     re.I,
 )
 META = re.compile(
-    r"dependabot|chore:|\b(?:ci|deps|CVE-\d+|refactor|security|telemetry|lockfile|bump|lint)\b|\b(?:pip|npm|cargo|brew) install|curl |wget |by @",
+    r"dependabot|chore:|xcode-select|bunx |QA_FFPROBE|setx |export on |git clone|sudo |from source|npm run|command line tools|\b(?:ci|deps|CVE-\d+|refactor|security|telemetry|lockfile|bump|lint)\b|\b(?:pip|npm|cargo|brew) install|curl |wget |by @",
     re.I,
 )
 
@@ -72,7 +49,7 @@ META = re.compile(
 def clean_copy(raw):
     # Source text is evidence only. Drop scripts, links, badges, code samples and housekeeping.
     raw = re.sub(r"(?ms)^\s*(?:```|~~~).*?^\s*(?:```|~~~).*?$|<!--.*?-->", " ", raw)
-    raw = re.sub(r"!\[[^\]]*\]\([^)]+\)|<[^>]+>|https?://\S+|\s+by @[\w-]+.*", "", raw)
+    raw = re.sub(r"!\[[^\]]*\]\([^)]+\)|<[^>]+>|https?://\S+|[ \t]+(?:by|(?:— )?thanks) @[\w-]+.*", "", raw)
     rows = []
     for line in raw.splitlines():
         line = re.sub(r"\s+", " ", re.sub(r"[*#`|\[\]]", "", line)).strip(" -()")
@@ -106,20 +83,27 @@ def eligible(r):
 
 
 def discovery(radar, day, trending):
-    daily = radar.get("GitHub Trending 全语言", TRENDING, trending) or {}
+    daily = radar.get("GitHub Trending 日榜", TRENDING + "daily", trending) or {}
+    weekly = radar.get("GitHub Trending 周榜", TRENDING + "weekly", trending) or {}
+    momentum = {r: max(daily.get(r, 0), weekly.get(r, 0) / 7) for r in daily.keys() | weekly.keys()}
     pool = {}
     since = day - timedelta(days=14)
     topics = ("ai-assistant", "speech-to-text", "image-generation", "ocr", "ai-agents", "rag", "local-ai")
+    window = f"created:>={day - timedelta(days=PROJECT_DAYS)}"
     searches = {
-        "ai": "topic:ai",
-        "新上线": f"topic:ai created:>={day - timedelta(days=60)}",
-        "专题": "topic:" + topics[day.toordinal() % len(topics)],
+        "ai": "topic:ai " + window,
+        "新上线": f"created:>={day - timedelta(days=60)}",
+        "桌面": "topic:desktop-app " + window,
+        "个人助手": "topic:ai-assistant " + window,
+        "本地应用": "topic:local-ai " + window,
+        "效率工具": "topic:productivity " + window,
+        "专题": "topic:" + topics[day.toordinal() % len(topics)] + " " + window,
     }
     for topic, query_term in searches.items():
         query = urlencode(
             {
-                "q": f"{query_term} archived:false fork:false stars:>300 pushed:>={since}",
-                "per_page": 45,
+                "q": f"{query_term} archived:false fork:false stars:>=300 pushed:>={since}",
+                "per_page": 80,
                 "sort": "stars",
             }
         )
@@ -127,21 +111,21 @@ def discovery(radar, day, trending):
         for item in (result or {}).get("items", []):
             pool[item["full_name"]] = item
 
-    # Catalog hits, all-language trends and the current AI search compete for each slot.
+    # Only the repository search and all-language trends supply daily candidates.
     def lookup(repo):
         return pool.get(repo) or radar.get("GitHub " + repo, f"{API}/repos/{repo}")
 
-    names = list(dict.fromkeys([*PRODUCTS, *DEMOS, *sorted(daily, key=daily.get, reverse=True)[:15]]))
+    names = sorted(momentum, key=lambda repo: (-momentum[repo], repo))[:32]
     with ThreadPoolExecutor(5) as executor:
         for r in executor.map(lookup, [k for k in names if REPO.fullmatch(k)]):
             if r and r.get("full_name"):
                 pool[r["full_name"]] = r
-    return pool, daily
+    return pool, momentum
 
 
 def candidates(pool, daily, radar, day, history, used, articles):
     previous = history.get(str(day - timedelta(days=1)), {}).get("stars", {})
-    stats, apps, demos = {}, [], []
+    stats, apps = {}, []
     for repo, r in pool.items():
         if not eligible(r):
             continue
@@ -149,34 +133,27 @@ def candidates(pool, daily, radar, day, history, used, articles):
         stats[rid] = stars
         if seen(repo, rid, used, articles):
             continue
-        signals = min(12, len(radar.mentions(repo.split("/")[-1])))
-        rank = (
-            math.log1p(stars) / 4
-            + signals
-            + math.log1p(daily.get(repo, 0))
-            + math.log1p(max(0, stars - previous.get(rid, stars)))
-        )
-        if repo in DEMOS:
-            demos.append(
-                (
-                    DEMOS[repo].ai,
-                    rank,
-                    {"name": repo, "url": "https://github.com/" + repo, "id": "tool:" + rid},
-                )
-            )
+        try:
+            age = (day - date.fromisoformat(r["created_at"][:10])).days
+        except (KeyError, TypeError, ValueError):
             continue
         summary = (r.get("description") or "") + " " + " ".join(r.get("topics", []))
-        if repo not in PRODUCTS and (
-            not AI.search(summary)
+        if (
+            not 0 <= age <= PROJECT_DAYS
+            or stars < 300
+            or not AI.search(summary)
             or not END_USER.search(summary)
             or EXCLUDE.search(repo + " " + summary)
-            or stars < 300
         ):
             continue
+        # Prefer measured growth. A fast launch still qualifies before a second snapshot exists.
+        gain = max(daily.get(repo, 0), stars - previous.get(rid, stars), 0)
+        launch = stars / (age + 1) if age <= 60 else 0
+        signals = min(4, len(radar.mentions(repo.split("/")[-1])))
+        rank = 4 * math.log1p(max(gain, launch)) + signals + math.log1p(stars) / 4
         apps.append((rank, r))
-    apps.sort(key=lambda pair: -pair[0])
-    demos.sort(key=lambda row: (-row[0], -row[1]))
-    return apps, [d for _, _, d in demos[:6]], stats
+    apps.sort(key=lambda pair: (-pair[0], pair[1]["full_name"]))
+    return apps, stats
 
 
 def live_release(radar, row):
@@ -194,7 +171,7 @@ def live_release(radar, row):
     release = clean_copy(raw.get("body") or "")
     # A general-purpose app only qualifies when the release actually concerns an AI feature.
     topical = re.compile(
-        r"\b(?:models?|audio|speech|agent[s]?|generat(?:e|ion)|LLM|AI|OCR|transcri\w+|summari\w+|assistant|prompt|embedding[s]?|chat|RAG|inference|GPT|Gemini|Claude|Qwen|PDF|translation|vision|reasoning)\b|模型|识别|翻译|对话|智能",
+        r"\b(?:models?|audio|speech|dubbing|voice|dry[ -]run|agent[s]?|generat(?:e|ion)|LLM|AI|OCR|transcri\w+|summari\w+|assistant|prompt|embedding[s]?|chat|RAG|inference|GPT|Gemini|Claude|Qwen|PDF|translation|vision|reasoning)\b|模型|识别|翻译|对话|智能",
         re.I,
     )
     if len(release) < 70 or not topical.search(release[:3000]):
@@ -207,7 +184,7 @@ def live_release(radar, row):
         and topical.search(line)
         and not EXCLUDE.search(line)
         and not re.search(
-            r"\b(?:sdk|API|dependencies|vulnerability|CLI|fixes|bump|tests|Vulkan|GPU|CPU|builds|crash|kernel|loader|benchmark|refactor|devs|backend|runtime|compiler)\b",
+            r"\b(?:sdk|API|dependencies|vulnerability|CLI|fixes|bump|tests|Vulkan|GPU|CPU|builds|crash|kernel|loader|benchmark|refactor|manual mobile run|foreground-service|telemetry|testers|cold start|devs|backend|runtime|compiler)\b",
             line,
             re.I,
         )
@@ -216,15 +193,22 @@ def live_release(radar, row):
         return
     # Prefer a task with a clear input and output over a backend detail.
     tasks = re.compile(
-        r"\b(?:ocr|record|import|export|pdf|summari\w+|upload|subtitle|read text|attach|search|extract|translate|transcribe|dictation|generate|voice)\b|导入|导出|识别|提取",
+        r"\b(?:ocr|record|import|export|pdf|summari\w+|upload|subtitles?|dubbing|read text|attach|search|extract|translate|transcribe|dictation|generate|voice)\b|导入|导出|识别|提取",
         re.I,
     )
     feature = max(
         features,
         key=lambda line: (
+            not re.search("no longer|fix|caused|times? out|timeout|crash|missing model|hangs", line, re.I),
+            bool(
+                re.search(
+                    r"\b(?:dry[ -]run|onboarding|subtitles?|import|export|read text|transcribe|dictate|translate|preview|guide mode|timeline)\b",
+                    line,
+                    re.I,
+                )
+            ),
             bool(tasks.search(line)),
             bool(END_USER.search(line)),
-            "add" in line.lower(),
             min(260, len(line)),
         ),
     )
@@ -232,7 +216,14 @@ def live_release(radar, row):
     raw_line = next((line for line in raw["body"].splitlines() if feature in clean_copy(line)), "")
     refs = re.findall(r"(?:#|/pull/)(\d{1,9})\b", raw_line)
     name = PRODUCTS.get(repo, repo.split("/")[-1])
-    score = rank + (21 - age) * 0.85 + min(4, len(release) / 400)
+    score = rank + (21 - age) * 0.3
+    installers = [
+        a["name"]
+        for a in raw.get("assets", [])
+        if re.fullmatch(
+            r"[a-zA-Z0-9][a-zA-Z0-9_.-]{1,110}\.(?:dmg|exe|msi|deb|AppImage|apk)", a.get("name", ""), re.I
+        )
+    ]
     return score, {
         "story": "app",
         "name": name,
@@ -241,6 +232,8 @@ def live_release(radar, row):
         "stamp": stamp,
         "tag": raw["tag_name"],
         "checked": radar.day,
+        "created": (r.get("created_at") or "")[:10],
+        "installers": installers[:12],
         "release": re.sub(r"\s*\([\d, ]+$", "", feature),
         "refs": list(dict.fromkeys(refs))[:2],
         "description": (r.get("description") or "")[:320],
@@ -257,10 +250,11 @@ def usage(radar, app, guide):
         ).split()
     )
     terms = set(re.findall(r"[a-z]{3,}", app["release"].lower())) - ignore
-    context = guide.splitlines()[:7]
-    for line in guide.splitlines()[7:]:
+    context = guide.splitlines()[:5]
+    # Match the task before generic usage words so adjacent, unrelated buttons stay out.
+    for line in guide.splitlines()[5:]:
         overlap = terms.intersection(re.findall(r"[a-z]{3,}", line.lower()))
-        if len(overlap) >= 2 and len(context) < 10:
+        if len(overlap) >= 2 and len(context) < 17:
             context.append(line)
     # Source usage constraints from the same merged feature, not arbitrary issue comments.
     repo = app["repo"]
@@ -289,36 +283,240 @@ def usage(radar, app, guide):
             references.append(pr)
             supporting.extend(choices[:5])
     app["references"] = references
-    return "\n".join(context)[:1500] + "\n" + "\n".join(supporting)[:1150]
+    return "\n".join(context)[:3100] + "\n" + "\n".join(supporting)[:1150]
+
+
+# Only use references from the same tagged repository. No outside image hosts,
+# redirects from Markdown, HTML fragments or arbitrary Markdown from the model.
+ASSET = re.compile(
+    r"(?:[a-z0-9_-][a-z0-9_.-]*/){0,8}[a-z0-9_-][a-z0-9_.-]{0,100}\.(?:md|png|jpe?g|webp)", re.I
+)
+SCREEN = re.compile(
+    r"screen[-_]?shots?|workspace|dashboard|onboarding|popover|settings|interface|(?:^|[/_.-])(?:ui|screens|dubbing|app|editor|chat|mainwindow|main-window|preview|home)(?:[/_.-]|$)|界面|截图",
+    re.I,
+)
+SETUP = re.compile(
+    r"\b(?:setup|install\w*|download|permission\w*|requires?|dmg|windows|macos|signed|unsigned|first launch)\b|安装|下载|权限",
+    re.I,
+)
+ACTION = re.compile(
+    r"\b(?:click|press|enable|choose|drag|select|open|switch|settings|preview|save|export|paste|type|import|upload|hold|guide|dry-run|background)\b|点击|打开|保存|选择|导出",
+    re.I,
+)
+COMPARISONS = {
+    "walidboulanouar/freefall": (
+        "Mac 自带的语音控制",
+        "可以说出名称或显示编号来点按指定项目。",
+        "https://support.apple.com/zh-cn/guide/mac-help/mh40719/27/mac/27",
+    ),
+    "debpalash/VoiceStudio": (
+        "ElevenLabs Dubbing",
+        "可上传音视频在线配音，也可编辑译文。",
+        "https://elevenlabs.io/docs/eleven-creative/products/dubbing",
+    ),
+}
+
+
+def paths(readme, repo=""):
+    # Resolve only paths belonging to this repository, always at the selected release.
+    if repo:
+        readme = re.sub(
+            rf"https://(?:raw\.githubusercontent\.com/{re.escape(repo)}/|github\.com/{re.escape(repo)}/(?:blob|raw)/)(?:refs/(?:heads|tags)/)?[\w.-]+/",
+            "",
+            readme,
+            flags=re.I,
+        )
+    refs = re.findall(r"""(?:\]\(|(?:src|href)=["'])(?:\./)?([^"'()\s?#]+)(?=["')#])""", readme)
+    return list(dict.fromkeys(x for x in refs if ASSET.fullmatch(x)))
+
+
+def contents(radar, app, path):
+    if not ASSET.fullmatch(path):
+        return b""
+    repo = app["repo"]
+    data = radar.get(repo + " · " + path, f"{API}/repos/{repo}/contents/{path}?ref={app['tag']}")
+    if (
+        not isinstance(data, dict)
+        or data.get("type") != "file"
+        or data.get("path") != path
+        or data.get("encoding") != "base64"
+        or not 0 < data.get("size", 0) <= 1_000_000
+    ):
+        return b""
+    return base64.b64decode(data["content"])
+
+
+def image_path(path):
+    return (
+        ASSET.fullmatch(path)
+        and not path.lower().endswith(".md")
+        and SCREEN.search(path)
+        and not re.search(
+            r"badge|sponsor|logo|avatar|banner|icon|diagram|architecture|tracking|pixel|flowchart|benchmark|statistics|comparison|splash|test-fixture|(?:^|/)tests?/",
+            path,
+            re.I,
+        )
+    )
+
+
+def inspect_image(path, data):
+    # Only the read-only research job decodes third-party images. Never run upstream code.
+    from PIL import Image
+
+    if not image_path(path) or not 0 < len(data) <= 1_000_000:
+        return
+    ext = path.rsplit(".", 1)[-1].lower()
+    try:
+        with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP")) as im:
+            if im.format.lower() != ("jpeg" if ext == "jpg" else ext):
+                return
+            w, h = im.size
+            if (
+                min(w, h) < 220
+                or max(w, h) < 420
+                or w * h > 15_000_000
+                or max(w, h) > 3.5 * min(w, h)
+                or getattr(im, "is_animated", False)
+            ):
+                return
+            im.load()
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        return
+    return {"path": path, "width": w, "height": h, "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def filename(app):
+    shot = app["screenshot"]
+    path = shot["path"]
+    if not image_path(path) or not re.fullmatch("[0-9a-f]{64}", shot["sha256"]):
+        raise ValueError("Invalid screenshot")
+    name = re.sub("[^a-z0-9]+", "-", app["name"].lower()).strip("-") or "app"
+    return f"{name}-{shot['sha256'][:16]}.{path.rsplit('.', 1)[-1].lower()}"
+
+
+def image_url(app):
+    stamp = date.fromisoformat(app["checked"]).isoformat()
+    return f"/img/in-post/{stamp}/{filename(app)}"
+
+
+def check_image(app, data):
+    if hashlib.sha256(data).hexdigest() != app["screenshot"]["sha256"]:
+        raise ValueError("Missing or changed screenshot")
+
+
+def enrich(radar, app, readme):
+    refs = paths(readme, app["repo"])
+    terms = set(re.findall(r"[a-z]{4,}", app["release"].lower()))
+
+    def related(path):
+        return len(terms & set(re.findall(r"[a-z]{4,}", path.lower())))
+
+    docs = sorted((p for p in refs if p.endswith(".md")), key=related, reverse=True)
+    install_docs = [p for p in refs if p.endswith(".md") and (SETUP.search(p) or "getting-started" in p)]
+    intro = min(
+        install_docs,
+        key=lambda path: (
+            not path.endswith(("/macos.md", "/windows.md", "install.md", "getting-started.md")),
+            len(path),
+        ),
+        default=None,
+    )
+    task = next((p for p in docs if p != intro and (related(p) or "quickstart" in p)), None)
+    lines = clean_copy(readme).splitlines()
+    install_lines = []
+    figures = [p for p in refs if image_path(p)]
+    app["docs"] = []
+    for path in (intro, task):
+        if not path:
+            continue
+        raw = contents(radar, app, path)
+        if raw:
+            app["docs"].append(path)
+            for pic in paths(raw.decode("utf-8", "replace"), app["repo"]):
+                if image_path(pic):
+                    figures.append(str(Path(path).parent / pic))
+            paragraphs = re.sub(r"(?<=[a-zA-Z,])\n(?=[a-zA-Z*])", " ", raw.decode("utf-8", "replace"))
+            extra = clean_copy(paragraphs).splitlines()
+            if path == intro:
+                install_lines = extra[:16]
+            else:
+                lines = extra + lines
+    setup = [line for line in install_lines + lines if SETUP.search(line)]
+    actions = [line for line in lines if ACTION.search(line)]
+    if (not setup and not app["installers"]) or len(actions) < 3:
+        return False
+    app["guide"] += "\n" + "\n".join(setup[:10])[:1400] + "\n" + "\n".join(actions[:28])[:3400]
+    # Prefer a task-specific picture, then documented UI captures from the same version.
+    for path in sorted(dict.fromkeys(figures), key=related, reverse=True)[:4]:
+        shot = inspect_image(path, contents(radar, app, path))
+        if shot:
+            app["screenshot"] = shot
+            return True
+    return False
 
 
 def guides(radar, rows):
     with ThreadPoolExecutor(5) as pool:
-        releases = [value for value in pool.map(lambda x: live_release(radar, x), rows[:32]) if value]
-    for _, app in sorted(releases, key=lambda x: -x[0])[:8]:
+        releases = [value for value in pool.map(lambda x: live_release(radar, x), rows[:55]) if value]
+    for _, app in sorted(releases, key=lambda x: -x[0]):
         repo = app["repo"]
         data = radar.get("使用说明 " + repo, f"{API}/repos/{repo}/readme?ref=" + app["tag"])
         if not data or data.get("encoding") != "base64":
             continue
-        guide = clean_copy(base64.b64decode(data["content"]).decode("utf-8", "replace"))
+        readme = base64.b64decode(data["content"]).decode("utf-8", "replace")
+        guide = clean_copy(readme)
         if len(guide) < 250:
             continue
         app["guide"] = usage(radar, app, guide)
-        if len(app["guide"]) < 240:
+        if not enrich(radar, app, readme) or len(app["guide"]) < 900:
             continue
         yield app
 
 
-def choose(radar, ranked, tools):
-    # A sourced walkthrough never supplies simulated CLI output or replaces a failed test.
+def use_case(app):
+    summary = app.get("description", "")
+    for label, pattern in (
+        (
+            "桌面控制",
+            r"desktop (?:control|by voice)|control your desktop|computer.use|screen agent|skydive|电脑操作",
+        ),
+        ("视频配音", r"dubbing|voice clon|text.to.speech|配音|语音合成"),
+        ("语音转文字", r"transcri|dictation|speech.to.text|语音转文字|听写"),
+        ("视频剪辑", r"video edit|video clip|剪辑"),
+        ("会议纪要", r"meeting|会议"),
+        ("文档处理", r"\b(?:pdf|ocr)\b|文档"),
+        ("知识管理", r"knowledge base|second brain|知识库"),
+        ("图像生成", r"image generation|text.to.image|图片生成"),
+    ):
+        if re.search(pattern, summary, re.I):
+            return label
+    return ""
+
+
+def choose(radar, ranked):
     available = guides(radar, ranked)
     story = next(available, None)
-    if tools:
-        tool = {**tools[0], "alternatives": tools[1:]}
-    else:
-        tool = next(available, None)
-        if tool:
-            tool["id"] = tool["id"].replace("ai:app-", "tool:app-", 1)
+    if not story:
+        return None, None
+    category = use_case(story)
+    tool = None
+    for candidate in available:
+        if (
+            candidate["repo"].lower() == story["repo"].lower()
+            or candidate["id"] == story["id"]
+            or candidate.get("name", candidate["repo"]).lower() == story.get("name", story["repo"]).lower()
+            or (
+                story.get("screenshot") and candidate["screenshot"]["sha256"] == story["screenshot"]["sha256"]
+            )
+        ):
+            continue
+        if not category or use_case(candidate) != category:
+            tool = candidate
+            break
+        if not tool:
+            tool = candidate
+    if tool:
+        tool["id"] = tool["id"].replace("ai:app-", "tool:app-", 1)
     return story, tool
 
 
@@ -328,11 +526,22 @@ def sections(f):
     url = "https://github.com/" + f["repo"]
     links = [f"[使用说明]({url}/tree/{f['tag']}#readme)"]
     links.extend(f"[功能说明 {pr}]({url}/pull/{pr})" for pr in f.get("references", []) if pr.isdigit())
+    baseline = COMPARISONS.get(f["repo"])
+    comparison = f"[{baseline[0]}]({baseline[2]}){baseline[1]}" if baseline else ""
+    release = f"[{f['name']} {f['tag']} 下载与版本说明]({url}/releases/tag/{f['tag']})"
+    for path in f.get("docs", []):
+        if not ASSET.fullmatch(path) or not path.endswith(".md"):
+            raise ValueError("Invalid guide")
+        links.append(f"[{path.rsplit('/', 1)[-1][:-3]}]({url}/blob/{f['tag']}/{path})")
+    directions = " · ".join(links)
+    if f.get("screenshot"):
+        pic = filename(f)
+        path = f["screenshot"]["path"]
+        directions += f"\n\n![{f['name']} 软件界面](./screens/{pic})\n\n*图片来自 [{f['name']} {f['tag']} 项目文档]({url}/blob/{f['tag']}/{path})。*"
     return [
-        (
-            "能帮你省下哪一步",
-            f"[{f['name']} {f['tag']}]({url}/releases/tag/{f['tag']}) 发布于 {f['stamp']}。",
-        ),
-        ("跟着做一遍", " · ".join(links)),
-        ("怎样核对结果", ""),
+        ("跟平时用的工具比，省了哪一步", comparison),
+        ("下载、安装和首次设置", release),
+        ("拿一份样例从头做一遍", directions),
+        ("怎么检查结果", ""),
+        ("遇到问题先查哪里", ""),
     ]

@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import os
@@ -27,8 +28,10 @@ SCHEDULE = {
 
 class Daily(unittest.TestCase):
     def test_no_manual_preview_or_early_publish(self):
-        clock = datetime(2026, 12, 21, 8, 17)
-        self.assertTrue(publish.window(DAY, SCHEDULE, clock))
+        clock = datetime(2026, 12, 22, 8, 17)
+        launch = "2026-12-22"
+        self.assertFalse(publish.window(DAY, SCHEDULE, clock.replace(day=21, hour=18)))
+        self.assertTrue(publish.window(launch, SCHEDULE, clock))
         for update in (
             {"GITHUB_EVENT_NAME": "workflow_dispatch"},
             {"GITHUB_RUN_ATTEMPT": "2"},
@@ -36,10 +39,10 @@ class Daily(unittest.TestCase):
             {"OORT_PUBLISH": "off"},
             {"GITHUB_REPOSITORY": "some/fork"},
         ):
-            self.assertFalse(publish.window(DAY, {**SCHEDULE, **update}, clock))
-        self.assertFalse(publish.window(DAY, SCHEDULE, clock.replace(hour=7)))
+            self.assertFalse(publish.window(launch, {**SCHEDULE, **update}, clock))
+        self.assertFalse(publish.window(launch, SCHEDULE, clock.replace(minute=16)))
         self.assertFalse(publish.window("2026-12-20", SCHEDULE, clock.replace(day=20)))
-        self.assertFalse(publish.window(DAY, SCHEDULE, clock.replace(day=22)))
+        self.assertFalse(publish.window(launch, SCHEDULE, clock.replace(day=23)))
         self.assertTrue(publish.window("2027-02-01", SCHEDULE, datetime(2027, 2, 1, 10, 30)))
 
     def test_partial_day_cannot_be_overwritten(self):
@@ -212,6 +215,7 @@ class Daily(unittest.TestCase):
                 "id": i,
                 "full_name": name,
                 "stargazers_count": 1500,
+                "created_at": "2026-09-11",
                 "description": description,
                 "license": {"spdx_id": "Apache-2.0"},
                 "language": language,
@@ -221,22 +225,93 @@ class Daily(unittest.TestCase):
             item(1, "someone/office", "AI desktop assistant", "Go"),
             item(2, "someone/ai-sdk", "AI assistant SDK", "Python"),
             item(3, "BurntSushi/ripgrep", "search", "Rust"),
-            item(4, "tesseract-ocr/tesseract", "OCR", "C++"),
+            item(4, "tesseract-ocr/tesseract", "AI desktop OCR", "C++") | {"created_at": "2014-01-01"},
+            item(6, "someone/captions", "AI video dubbing", "Swift"),
+            item(7, "someone/unknown", "AI chat", "Go") | {"created_at": None},
             item(5, "someone/secret", "AI chat", "Swift") | {"license": None},
         ]
-        ranked, tools, _ = apps.candidates(
+        ranked, _ = apps.candidates(
             {r["full_name"]: r for r in pool},
-            {"BurntSushi/ripgrep": 1500},
+            {"BurntSushi/ripgrep": 1500, "tesseract-ocr/tesseract": 5000, "someone/captions": 22},
             sources.Radar(DAY),
             datetime.fromisoformat(DAY).date(),
             {},
             set(),
             "",
         )
-        self.assertEqual([item["id"] for _, item in ranked], [1])
-        self.assertEqual([t["id"] for t in tools], ["tool:4", "tool:3"])
+        self.assertEqual([item["id"] for _, item in ranked], [6, 1])
         self.assertTrue(apps.seen("org/repo", "98", set(), "https://github.com/org/repo/"))
         self.assertTrue(apps.seen("org/repo", "98", {"ai:release-org-repo-v1"}, ""))
+
+    def test_weekly_trend_and_release_credits(self):
+        sample = '<article><h2><a href="/org/editor"></a></h2>2,401 stars this week</article>'
+        self.assertEqual(collect.trending(sample), {"org/editor": 2401})
+        line = "Dubbing has separate subtitle inputs and an editable timeline. (#4756) — thanks @editor!"
+        self.assertIn("subtitle inputs", apps.clean_copy(line))
+        self.assertNotIn("@editor", apps.clean_copy(line))
+
+    def test_versioned_document_images_only(self):
+        app = {
+            "name": "Editor",
+            "repo": "org/editor",
+            "tag": "v1.2",
+            "release": "Set up the editor",
+            "installers": [],
+            "guide": "Open Settings.",
+        }
+        source = """Download the desktop app and open it.
+Choose a local file to open.
+Press export to save your results.
+![ok](docs/screenshot.png)
+![tracking](https://example.org/screenshot.png)
+![traversal](../screenshot.png)
+![unsafe](docs/screenshot.svg)
+"""
+        self.assertEqual(apps.paths(source), ["docs/screenshot.png"])
+        radar = sources.Radar(DAY)
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (640, 360)).save(buf, format="PNG")
+        image = buf.getvalue()
+        app["checked"] = DAY
+        payload = {
+            "type": "file",
+            "encoding": "base64",
+            "path": "docs/screenshot.png",
+            "size": len(image),
+            "content": base64.b64encode(image).decode(),
+        }
+        with patch.object(radar, "get", return_value=payload) as get:
+            self.assertTrue(apps.enrich(radar, app, source))
+            self.assertTrue(get.call_args.args[1].endswith("/contents/docs/screenshot.png?ref=v1.2"))
+        self.assertIn("./screens/" + apps.filename(app), apps.sections(app)[2][1])
+        self.assertIn("/blob/v1.2/docs/screenshot.png", apps.sections(app)[2][1])
+        apps.check_image(app, image)
+        with self.assertRaises(ValueError):
+            apps.check_image(app, image[:-1])
+        with self.assertRaises(ValueError):
+            apps.sections(app | {"screenshot": app["screenshot"] | {"path": "../screenshot.png"}})
+        with patch.object(radar, "get", return_value=payload | {"content": "SGVsbG8="}):
+            self.assertFalse(apps.enrich(radar, app, source))
+        self.assertFalse(apps.inspect_image("docs/screenshot.png", image[:8]))
+        self.assertFalse(apps.inspect_image("docs/screenshot.webp", image))
+        self.assertFalse(apps.inspect_image("docs/screenshots/logo.png", image))
+        self.assertEqual(
+            apps.paths(
+                "![ok](https://raw.githubusercontent.com/org/editor/main/docs/screenshot.png)", app["repo"]
+            ),
+            ["docs/screenshot.png"],
+        )
+
+    def test_different_use_cases_before_second_similar_app(self):
+        pool = [
+            {"repo": "org/" + str(i), "id": "ai:app-" + str(i), "description": t}
+            for i, t in enumerate(("A screen agent", "Control your desktop by voice", "Video dubbing"))
+        ]
+        with patch.object(apps, "guides", return_value=iter(pool)):
+            a, b = apps.choose(None, [])
+        self.assertEqual((a["id"], b["id"]), ("ai:app-0", "tool:app-2"))
 
     def test_freshness_and_untrusted_readme(self):
         radar = sources.Radar(DAY)
@@ -285,15 +360,19 @@ class Daily(unittest.TestCase):
         }
         answer = {
             "title": "用 Notes 整理讨论里的交付时间",
-            "lead": "多份会议记录里，哪一次改了交付时间？",
+            "lead": "Notes 可以帮你整理会议纪要。两份记录里的交付日期不同，谁提出了改期，后来又有没有得到确认？",
             "summary": "把周会纪要和交付日期放在一起核对，找到变更的原话。",
-            "purpose": "手头有几份不同日期的会议记录，同事在后来的讨论里改了交付时间。直接用搜索只能找到包含日期的句子，容易忽略没有明确写出日期的更正。先请助手找出有变化的部分，再带着疑问回去核对原话。",
+            "purpose": "手头有几份不同日期的会议记录，同事在后来的讨论里改了交付时间。直接用搜索只能找到包含日期的句子，容易忽略没有明确写出日期的更正。先请助手找出有变化的部分，再带着疑问回去核对原话。会议比较短时，自己读一遍也能完成。讨论跨了好几天，发言人又对同一个问题补充了好多次，先把相关发言归到一起更好找，尤其适合后来加入讨论的同事。",
+            "install": "打开官方下载页，按电脑的系统选择桌面安装包，确认安装后在应用列表里打开软件。先新建一条空白笔记，输入一行临时文字，关闭再打开，确认刚才的内容还在，再准备导入正式材料。首次使用先检查保存位置，涉及个人信息的录音先移除私人内容。",
             "steps": [
-                "找出两份不含敏感信息的周会记录，保留当时开会的日期和对话的先后顺序。",
-                "用笔记编辑器把两次讨论放在一起，一份写原定时间，另一份记录改期原因。",
-                "请助手把两份记录里的交付日期和改期原因分别摘出来，并保留对应的原话。",
+                "找出两份不含敏感信息的周会记录，保留开会的日期和对话的先后顺序。原始文件保留一份，只在副本里整理姓名和日期，避免删掉后面需要核实的原话。",
+                "用笔记编辑器把两次讨论放在一起，一份写原定时间，另一份记录改期原因。在两段开头分别写清楚开会日期，让之后的查询可以对照会议的先后。",
+                "请助手把两份记录里的交付日期和改期原因分别摘出来，并保留对应的原话。让它把提议和已经通过的调整分开，没有明确表态的部分先留空。",
+                "从结果中挑出说要延期的句子，在原文中找到那句话，顺着往下看下一位发言人是反对还是同意，别把提出意见的人当成最后拍板的人。",
+                "把核对过的交付日期抄进项目进度表，把仍然存疑的情况留在备注里。再打开进度表检查一遍，确认原话所在的会议日期和交付日都找得到。",
             ],
-            "limits": "回头核对最后一次讨论。如果发言人只说考虑改期，还要看后面有没有明确确认。看到助手列出的交付时间有出入，就按原文逐条对照，标出仍需确认的事项。",
+            "result": "比如早先的讨论确定原定日期，下次会议中有人提出延后，主持人只说稍后再议。核对时看最后的承诺是不是明确包含了新的日期。要是助手把建议写成已确认，就把记录改回原来的时间，另加一条等待回复的备注，保留建议人和对应的原话。",
+            "limits": "有些会议发言里没有明确提到具体日期，回头核对最后一次讨论。如果发言人只说考虑改期，还要看后面有没有明确确认。看到助手列出的交付时间有出入，就按原文逐条对照，标出仍需确认的事项。如果两份文件被助手弄反了，先检查开头写的日期，再确认笔记里有没有夹着上一场的引用。把引用和正式结论分别标出来，再用刚才的问题查一次。",
         }
         env = {
             "OPENAI_BASE_URL": "https://example.org/v1",
@@ -308,11 +387,23 @@ class Daily(unittest.TestCase):
                 return write.model_copy(facts, "")
 
             self.assertIsNone(respond(answer | {"steps": answer["steps"][:1]})[0])
+            self.assertIsNone(respond(answer | {"install": "点安装。"})[0])
+            self.assertIsNone(
+                respond(
+                    answer
+                    | {
+                        "lead": "可以处理多次会议的交付记录，定位对话内容，找到提出意见的同事，查清最后的承诺和开会时间。"
+                    }
+                )[0]
+            )
             copy, msg = respond(answer)
             self.assertIsNotNone(copy, msg)
             _, raw = write.render(DAY, "ai", facts, copy, "模型中文稿")
             public = publish.public(raw, DAY, "ai", facts["id"])
             self.assertIn("3. 请助手", public)
+            self.assertEqual(public.count("\n## "), 5)
+            self.assertLess(public.index("跟平时用的工具比"), public.index("下载、安装"))
+            self.assertLess(public.index("下载、安装"), public.index("3. 请助手"))
             self.assertIn("/releases/tag/v1.0", public)
 
     def test_single_result_cannot_prove_feature_was_used(self):
@@ -376,10 +467,10 @@ class Daily(unittest.TestCase):
                 app,
             )
 
-    def test_guide_fallback_only_after_reviewed_catalog_is_exhausted(self):
+    def test_two_distinct_guides_skip_cli_probes(self):
         guides = [{"id": f"ai:app-{i}", "story": "app", "repo": f"org/notes{i}"} for i in (5, 9)]
         with patch.object(apps, "guides", return_value=iter(guides)):
-            first, second = apps.choose(None, [], [])
+            first, second = apps.choose(None, [])
         self.assertEqual(first["id"], "ai:app-5")
         self.assertEqual(second["id"], "tool:app-9")
         self.assertTrue(apps.seen(second["repo"], "9", {"tool:app-9"}, ""))
