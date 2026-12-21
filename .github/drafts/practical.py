@@ -198,6 +198,16 @@ def brief(f):
     return FIELDS + "根据表格给出选择建议，不对不同测试条件的机器排名。"
 
 
+SUCCESS_CLAIM = re.compile(r"(?<!不)(?:说明|证明|表明)[^。！？]{0,12}(?:启用|生效|有效)")
+
+
+def checked_step(step):
+    # One correct result cannot establish that an optional feature ran. Keep the
+    # actionable sentences, then apply the usual step-count and depth checks.
+    sentences = re.split(r"(?<=[。！？])", step)
+    return "".join(sentence for sentence in sentences if not SUCCESS_CLAIM.search(sentence)).strip()
+
+
 def check_depth(answer, facts):
     if not ("trial" in facts or facts.get("story")):
         return
@@ -211,8 +221,8 @@ def check_depth(answer, facts):
         ):
             if label.strip().casefold() not in evidence:
                 raise ValueError("Unknown control")
-    if re.search(
-        r"就(?:能)?(?:说明|证明).{0,12}(?:启用|生效|有效)|(?:即可|就能|一定能)(?:修正|保证|准确识别)|(?:无需|不必|省掉).{0,5}(?:核对|复核)",
+    if SUCCESS_CLAIM.search(text) or re.search(
+        r"(?:即可|就能|一定能)(?:修正|保证|准确识别)|(?:无需|不必|省掉).{0,5}(?:核对|复核)",
         text,
     ):
         raise ValueError("Overclaim")

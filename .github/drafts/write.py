@@ -12,7 +12,15 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import ai
 import qwen4
 from collect import FIRST
-from practical import REVISION, STYLE, brief, check_depth, current_version, layout
+from practical import (
+    REVISION,
+    STYLE,
+    brief,
+    check_depth,
+    checked_step,
+    current_version,
+    layout,
+)
 from recipes import DEMOS
 
 
@@ -116,6 +124,8 @@ def model_copy(facts, excerpt, retry=""):
         try:
             if facts.get("story") == "app":
                 steps = answer.pop("steps")
+                if isinstance(steps, list) and all(isinstance(step, str) for step in steps):
+                    steps = [checked_step(step) for step in steps]
                 if (
                     not isinstance(steps, list)
                     or not 3 <= len(steps) <= 5

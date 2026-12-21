@@ -315,6 +315,11 @@ class Daily(unittest.TestCase):
             self.assertIn("3. 请助手", public)
             self.assertIn("/releases/tag/v1.0", public)
 
+    def test_single_result_cannot_prove_feature_was_used(self):
+        step = "检查听写结果中名字的拼写。如果拼写正确，说明读屏功能生效了。再关闭开关做一次对照。"
+        self.assertEqual(practical.checked_step(step), "检查听写结果中名字的拼写。再关闭开关做一次对照。")
+        self.assertEqual(practical.checked_step("这并不说明功能生效。"), "这并不说明功能生效。")
+
     def test_do_not_promise_success_or_skip_verification(self):
         for sentence in ("拼写正确就说明读屏生效。", "重新试一次即可修正。", "复制到表格后无需核对。"):
             copy = {
