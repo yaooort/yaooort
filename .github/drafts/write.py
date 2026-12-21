@@ -57,7 +57,7 @@ def app_text(value):
     return re.sub(r"\s+>\s+", " → ", " ".join(value.split())).replace("`", "").replace("；", "。").strip()
 
 
-def model_copy(facts, excerpt, retry=""):
+def model_copy(facts, excerpt, retry="", revisions=None):
     base, model, key = (
         os.getenv(k, "").strip() for k in ("OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY")
     )
@@ -79,7 +79,8 @@ def model_copy(facts, excerpt, retry=""):
         blocks = layout(facts)
         headings = [title for title, _ in blocks]
         prompt = STYLE + brief(facts)
-        if retry:
+        previous = revisions[-1] if revisions else ""
+        if retry and not previous:
             prompt += (
                 "\n上一次未通过校验，原因是"
                 + retry
@@ -108,6 +109,22 @@ def model_copy(facts, excerpt, retry=""):
             "temperature": 0.25,
             "response_format": {"type": "json_object"},
         }
+        if previous:
+            # The previous public draft is kept only in memory, for this subject and this run.
+            data["messages"].extend(
+                [
+                    {"role": "assistant", "content": previous},
+                    {
+                        "role": "user",
+                        "content": (
+                            "上面是待修订的草稿。检查发现" + retry
+                            + "。保留有依据的正确内容，参照最初的 guide 修正问题。不要添加数字、功能或菜单名。"
+                            "检查 lead、purpose、install、result、limits 均完整，steps 是由六个完整段落组成的数组。"
+                            "输出修订后的完整 JSON 对象。"
+                        ),
+                    },
+                ]
+            )
         if model.lower().startswith("qwen"):
             data["chat_template_kwargs"] = {"enable_thinking": False}
         req = Request(
@@ -195,6 +212,8 @@ def model_copy(facts, excerpt, retry=""):
                 material + " ".join(headings) + (str(ai.metadata(facts)[:2]) if facts.get("story") else ""),
             )
         except (KeyError, ValueError, TypeError) as exc:
+            if revisions is not None and isinstance(answer, dict) and len(text) < 6500:
+                revisions[:] = [text]
             # Only disclose fixed validator codes, never log any part of the provider response.
             reasons = {
                 "Expected Chinese prose": "导语用中文句号结尾，所有文字字段用中文，每段只写一个动作和场景",
@@ -211,7 +230,8 @@ def model_copy(facts, excerpt, retry=""):
                 "Off-topic copy": "聚焦桌面界面的实际使用，删除任何编程、API 调用、包管理器和后台说明",
                 "Expected plain text": "只写自然中文，禁止营销话术、链接、方括号、Markdown、HTML，菜单路径用右箭头",
                 "Unverified parameter count": "参数量",
-                "Unverified number": "数字来源",
+                "Unverified number": "删除 guide 没有的数字和示范编号，不虚构视频时长、设备型号、时间点或统计信息",
+                "Unverified privacy": "删除关于数据不上传或只保存在本机的承诺，保留资料有证据的操作",
                 "Invalid section count or title": "标题或摘要长度",
                 "Read the CLI docs": "命令行说明",
             }
@@ -276,7 +296,12 @@ def validate(answer, facts, excerpt):
         ):
             raise ValueError("Expected plain text")
         if re.search(
-            r"不出机器|不离开本机|全部?存在本地|最后一列.{0,5}DATE|第一列.{0,5}ID|brew install |anarlog meetings ",
+            r"不出机器|不离开本机|全部?存在本地|(?:数据|音视频|视频|文件|音频)(?:永远|绝对|一定)?(?:不会|不必|不用)上传",
+            part,
+        ):
+            raise ValueError("Unverified privacy")
+        if re.search(
+            r"最后一列.{0,5}DATE|第一列.{0,5}ID|brew install |anarlog meetings ",
             part,
             re.IGNORECASE,
         ):
@@ -471,13 +496,15 @@ def write(folder, day):
             if kind in current["files"]:
                 continue
             raise ValueError("Evidence missing")
-        copy, result = model_copy(facts, readme if kind == "tool" else "")
+        revisions = [] if facts.get("story") == "app" else None
+        excerpt = readme if kind == "tool" else ""
+        copy, result = model_copy(facts, excerpt, revisions=revisions)
         if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("OPENAI_API_KEY"):
-            for attempt in range(2):
-                if copy or (attempt and "内容校验" not in result):
+            for attempt in range(3 if revisions is not None else 2):
+                if copy or (attempt and "内容校验" not in result and result != "模型输出被截断"):
                     break
                 print("Retry", kind, result, flush=True)
-                copy, result = model_copy(facts, readme if kind == "tool" else "", retry=result)
+                copy, result = model_copy(facts, excerpt, retry=result, revisions=revisions)
         mode = "model" if copy else "basic"
         if not copy:
             if current["modes"].get(kind) == "model":

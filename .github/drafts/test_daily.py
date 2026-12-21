@@ -381,10 +381,10 @@ Press export to save your results.
         }
         with patch.dict(os.environ, env), patch.object(write, "build_opener") as opener:
 
-            def respond(data):
+            def respond(data, **options):
                 record = {"choices": [{"message": {"content": json.dumps(data)}}]}
                 opener.return_value.open.return_value = io.BytesIO(json.dumps(record).encode())
-                return write.model_copy(facts, "")
+                return write.model_copy(facts, "", **options)
 
             self.assertIsNone(respond(answer | {"steps": answer["steps"][:1]})[0])
             self.assertIsNone(respond(answer | {"install": "点安装。"})[0])
@@ -396,6 +396,18 @@ Press export to save your results.
                     }
                 )[0]
             )
+            revisions = []
+            flawed = answer | {"lead": answer["lead"] + "数据不离开本机。"}
+            copy, reason = respond(flawed, revisions=revisions)
+            self.assertIsNone(copy)
+            self.assertIn("承诺", reason)
+            self.assertNotIn(flawed["lead"], reason)
+            self.assertIsNotNone(respond(answer, retry=reason, revisions=revisions)[0])
+            messages = json.loads(opener.return_value.open.call_args.args[0].data)["messages"]
+            self.assertEqual([m["role"] for m in messages], ["system", "user", "assistant", "user"])
+            self.assertEqual(json.loads(messages[2]["content"]), flawed)
+            self.assertIn(reason, messages[3]["content"])
+            self.assertNotIn("secret-value", json.dumps(messages))
             copy, msg = respond(answer)
             long_steps = [
                 step + "。".join(["保留当时的记录，核对发言人与日期"] * 9) + "。" for step in answer["steps"]
