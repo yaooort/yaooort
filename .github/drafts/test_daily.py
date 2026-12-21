@@ -88,6 +88,14 @@ class Daily(unittest.TestCase):
                 self.assertEqual((folder / story["files"]["ai"]).exists(), reuse)
                 self.assertFalse((folder / story["files"]["tool"]).exists())
 
+    def test_reject_broken_examples_and_drop_incidental_character_counts(self):
+        self.assertEqual(write.app_text("填入'周末露营清单'五个字。"), "填入「周末露营清单」。")
+        self.assertEqual(write.app_text("写五个字。"), "写五个字。")
+        for left in ("比如、然后打开软件。", "点进字幕。比如把", "、改完后保存。", "改成「保存。"):
+            self.assertTrue(write.broken_example(left))
+        self.assertFalse(write.broken_example("比如把「点击保存按钮」改成「点保存」。"))
+        self.assertEqual(write.app_text("甲支持导出。乙的资料里没有提到导出。"), "甲支持导出。")
+
     def test_defaults_are_not_track_removal(self):
         practical.check_dubbing("只有英文原稿时选 Original SRT。Default Track 选中文，成片可保留原声和中文。")
         for claim in (

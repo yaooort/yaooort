@@ -321,7 +321,7 @@ COMPARISONS = {
 # Sources are the pinned Mac setup instructions, Dubbing guide and Freefall mode table.
 TASKS = {
     ("walidboulanouar/freefall", "v0.3.0"): (
-        "Freefall 是能接收打字或语音指令、根据屏幕内容操作电脑的桌面助手。只教读者在 Mac 上用 Freefall 找到网页上的搜索框并填入“周末露营清单”。全程用同一个无敏感信息的网页，输入后停下，不提交。"
+        "Freefall 是能接收打字或语音指令、根据屏幕内容操作电脑的桌面助手。只教读者在 Mac 上用 Freefall 找到网页上的搜索框并填入「周末露营清单」。全程用同一个无敏感信息的网页，输入后停下，不提交。"
         "Mac 版要求苹果芯片和 macOS 14 及以上。Windows 和 Linux 有预览版。DMG 拖入应用程序。该版未签名，遇到安全警告先核验来源，无把握停止。"
         "菜单栏可打字，第一次可选 See it work first 演示滚动。Demo 是固定演示，不会实际点击或输入。正式操作要用支持看图的模型，按引导设置。"
         "屏幕录制后重开软件，检查辅助功能权限。Settings → Privacy 可选 Private mode 限制共享的应用，云端模型可能收到屏幕信息。"
@@ -333,7 +333,7 @@ TASKS = {
         "Mac 本地配音需要苹果芯片和 macOS 13.3 起，预留约 10 GB，Intel Mac 只能连接其他机器打开界面。DMG 拖进应用程序，首次联网下载模型。"
         "打开 Dubbing，点 New project，拖入视频。中文稿选 Translated SRT，跳过听写和翻译。英文原稿才选 Original SRT。"
         "目标语言选中文，点 Prepare project。Cast 里选有授权的已保存音色，预览前看 Review generation 再点 Start generation。"
-        "在 Transcript 缩短一句，例如把“请移动鼠标并点击右上角的保存按钮”改成“点右上角保存”。改词后选 Regenerate changed，先看计划里要新生成和可复用的数量。改过速度或风格可能要多生成几句，不能保证只重配一句。"
+        "在 Transcript 缩短一句，例如把「请移动鼠标并点击右上角的保存按钮」改成「点右上角保存」。改词后选 Regenerate changed，先看计划里要新生成和可复用的数量。改过速度或风格可能要多生成几句，不能保证只重配一句。"
         "Preview 试听，Export 选 MP4，Default Track 选中文，在保存对话框里选位置。"
         "Default Track 只指定播放器优先播哪条音轨，文件可同时保留原声和中文，不能据此推断其他音轨存在或被删除。"
         "排错时重开成片，到播放器的音轨列表里手动切到中文，核对‘保存’两个字是否赶在下一屏前说完。"
