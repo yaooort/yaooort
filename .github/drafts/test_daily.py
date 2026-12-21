@@ -315,6 +315,17 @@ class Daily(unittest.TestCase):
             self.assertIn("3. 请助手", public)
             self.assertIn("/releases/tag/v1.0", public)
 
+    def test_do_not_promise_success_or_skip_verification(self):
+        for sentence in ("拼写正确就说明读屏生效。", "重新试一次即可修正。", "复制到表格后无需核对。"):
+            copy = {
+                "title": "试用软件",
+                "lead": "输入有误。",
+                "summary": "识别文字",
+                "sections": [["核对", sentence]],
+            }
+            with self.assertRaisesRegex(ValueError, "Overclaim"):
+                practical.check_depth(copy, {"story": "app"})
+
     def test_new_user_feature_takes_priority_over_driver_changes(self):
         radar = sources.Radar(DAY)
         release = {
