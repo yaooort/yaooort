@@ -57,6 +57,67 @@ def app_text(value):
     return re.sub(r"\s+>\s+", " → ", " ".join(value.split())).replace("`", "").replace("；", "。").strip()
 
 
+APP_PARTS = {
+    "title": "软件名加任务，标题少于五十字",
+    "summary": "搜索摘要，写明软件和具体用途",
+    "lead": "开头写软件名、用途和这次要解决的麻烦，约一百字",
+    "purpose": "比较同类工具做同一件事要走哪些步骤，约一百八十字",
+    "install": "从官方下载到完成首次设置，约两百字",
+    "steps": "六个步骤组成的数组，每步至少九十字，按先后顺序写操作、理由和可见结果",
+    "result": "读者怎样用样例核对结果，举出容易忽略的错误和正确对照，约一百五十字",
+    "limits": "针对样例中两个容易选错的地方写症状、检查入口和改正方法，约一百五十字",
+}
+
+
+def app_format(fields):
+    properties = {
+        field: (
+            {"type": "array", "items": {"type": "string"}, "minItems": 6, "maxItems": 6}
+            if field == "steps"
+            else {"type": "string"}
+        )
+        for field in fields
+    }
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "guide",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": properties,
+                "required": list(properties),
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def chat(url, key, data):
+    def submit():
+        req = Request(
+            url,
+            data=json.dumps(data).encode(),
+            headers={
+                "Authorization": "Bearer " + key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "Oort-Drafts/1.0 (+https://github.com/yaooort/yaooort)",
+            },
+        )
+        with build_opener(NoRedirect).open(req, timeout=150) as response:
+            return json.loads(response.read(500_000))["choices"][0]
+
+    try:
+        return submit()
+    except HTTPError as exc:
+        if exc.code not in (400, 422) or data["response_format"]["type"] != "json_schema":
+            raise
+        # Some OpenAI-compatible providers support objects only. Still check every field below.
+        data["response_format"] = {"type": "json_object"}
+        return submit()
+
+
 def complete_revision(answer, previous, facts):
     """Restore fields omitted during revision of the same example. Recheck the entire result."""
     if not previous or not isinstance(answer, dict):
@@ -65,7 +126,7 @@ def complete_revision(answer, previous, facts):
     pinned = (facts.get("repo"), facts.get("tag")) in apps.TASKS
     if not pinned and (not prior.get("title") or answer.get("title") != prior["title"]):
         return answer
-    for key in ("title", "summary", "lead", "purpose", "install", "steps", "result", "limits"):
+    for key in APP_PARTS:
         if not answer.get(key) and prior.get(key):
             answer[key] = prior[key]
     return answer
@@ -141,21 +202,26 @@ def model_copy(facts, excerpt, retry="", revisions=None):
                     },
                 ]
             )
+        missing = {}
+        if facts.get("story") == "app":
+            if previous:
+                prior = json.loads(previous)
+                missing = {k: v for k, v in APP_PARTS.items() if not prior.get(k)}
+                if missing and len(missing) <= 4:
+                    data["messages"][0]["content"] = STYLE + (
+                        "你在补写同一篇应用使用教程。只输出要求补齐的字段。结合 guide 和上文写自然中文，"
+                        "全程使用原有的任务、示例和平台。不要杜撰新菜单、错误、数字和隐私承诺。"
+                    )
+                    data["messages"][-1]["content"] = (
+                        "上面的草稿缺少这些字段，只返回含这些字段的 JSON 对象。"
+                        + json.dumps(missing, ensure_ascii=False)
+                    )
+                else:
+                    missing = {}
+            data["response_format"] = app_format(missing or APP_PARTS)
         if model.lower().startswith("qwen"):
             data["chat_template_kwargs"] = {"enable_thinking": False}
-        req = Request(
-            url,
-            data=json.dumps(data).encode(),
-            headers={
-                "Authorization": "Bearer " + key,
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "User-Agent": "Oort-Drafts/1.0 (+https://github.com/yaooort/yaooort)",
-            },
-        )
-        with build_opener(NoRedirect).open(req, timeout=150) as response:
-            obj = json.loads(response.read(500_000))
-        choice = obj["choices"][0]
+        choice = chat(url, key, data)
         if choice.get("finish_reason") == "length":
             return None, "模型输出被截断"
         text = (choice["message"]["content"] or "").strip()
@@ -164,7 +230,11 @@ def model_copy(facts, excerpt, retry="", revisions=None):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
         if key in text or "Bearer " in text:
             raise ValueError("Unexpected answer")
-        answer = complete_revision(json.loads(text), previous, facts)
+        answer = json.loads(text)
+        if missing and isinstance(answer, dict):
+            answer = prior | {key: answer[key] for key in missing if key in answer}
+        else:
+            answer = complete_revision(answer, previous, facts)
         if previous:
             text = json.dumps(answer, ensure_ascii=False)
         try:
@@ -519,7 +589,11 @@ def write(folder, day):
         copy, result = model_copy(facts, excerpt, revisions=revisions)
         if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("OPENAI_API_KEY"):
             for attempt in range(3 if revisions is not None else 2):
-                if copy or (attempt and "内容校验" not in result and result != "模型输出被截断"):
+                if copy or (
+                    attempt
+                    and "内容校验" not in result
+                    and result not in ("模型输出被截断", "接口或模型未返回有效 JSON")
+                ):
                     break
                 print("Retry", kind, result, flush=True)
                 copy, result = model_copy(facts, excerpt, retry=result, revisions=revisions)

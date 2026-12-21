@@ -445,6 +445,16 @@ Press export to save your results.
             self.assertEqual(json.loads(messages[2]["content"]), flawed)
             self.assertIn(reason, messages[3]["content"])
             self.assertNotIn("secret-value", json.dumps(messages))
+            partial = answer.copy()
+            result = partial.pop("result")
+            history = []
+            self.assertIsNone(respond(partial, revisions=history)[0])
+            fixed, status = respond({"result": result}, retry="缺少 result", revisions=history)
+            self.assertIsNotNone(fixed, status)
+            payload = json.loads(opener.return_value.open.call_args.args[0].data)
+            self.assertEqual(payload["response_format"]["json_schema"]["schema"]["required"], ["result"])
+            self.assertEqual(fixed["steps"], answer["steps"])
+            self.assertEqual(fixed["result"], result)
             copy, msg = respond(answer)
             long_steps = [
                 step + "。".join(["保留当时的记录，核对发言人与日期"] * 9) + "。" for step in answer["steps"]
