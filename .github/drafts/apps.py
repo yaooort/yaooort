@@ -306,7 +306,7 @@ ACTION = re.compile(
 COMPARISONS = {
     "walidboulanouar/freefall": (
         "Mac 自带的语音控制",
-        "可以说出名称或显示编号来点按指定项目。",
+        "可以说出名称或显示编号点按指定项目，也能听写和编辑文字，不需要手动打字。",
         "https://support.apple.com/zh-cn/guide/mac-help/mh40719/27/mac/27",
     ),
     "debpalash/VoiceStudio": (
@@ -331,7 +331,7 @@ TASKS = {
     ("debpalash/VoiceStudio", "v0.6.1"): (
         "VoiceStudio 是能按字幕分句配音的开源软件。只讲在苹果芯片 Mac 上给自己有权使用的一段英文录屏配中文。四句英文对白已经有中文 SRT。字幕里一句话太长，以修改这句为例。"
         "Mac 本地配音需要苹果芯片和 macOS 13.3 起，预留约 10 GB，Intel Mac 只能连接其他机器打开界面。DMG 拖进应用程序，首次联网下载模型。"
-        "打开 Dubbing，点 New project，拖入视频。中文稿选 Translated SRT，跳过听写和翻译。英文原稿才选 Original SRT。"
+        "打开 Dubbing，点 New project，拖入视频。把准备好的中文字幕文件导入 Translated SRT，跳过听写和翻译。全篇只用这一个字幕入口，不提其他入口。"
         "目标语言选中文，点 Prepare project。Cast 里选有授权的已保存音色，预览前看 Review generation 再点 Start generation。"
         "在 Transcript 缩短一句，例如把「请移动鼠标并点击右上角的保存按钮」改成「点右上角保存」。改词后选 Regenerate changed，先看计划里要新生成和可复用的数量。改过速度或风格可能要多生成几句，不能保证只重配一句。"
         "Preview 试听，Export 选 MP4，Default Track 选中文，在保存对话框里选位置。"
@@ -604,6 +604,12 @@ def sections(f):
             "\n| Guide | 看它标出的是搜索框还是旁边的按钮。这里只指位置。 |"
             "\n| Dry-run | 核对准备做的动作。预演完，搜索框里应该还是空的。 |"
             "\n| Background | 重新发指令，检查实际填入的字。动鼠标不会让它停下，要在一秒内连按两次 Esc。 |"
+        )
+    if (f["repo"], f["tag"]) == ("debpalash/VoiceStudio", "v0.6.1"):
+        directions += (
+            "\n\n| 手里的字幕文件 | 导入位置 |\n| --- | --- |"
+            "\n| 已经译好的中文字幕，这次用这一份 | Translated SRT |"
+            "\n| 和这段录屏里英文原声对应的英文字幕 | Original SRT |"
         )
     if f.get("screenshot"):
         pic = filename(f)

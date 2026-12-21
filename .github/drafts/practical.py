@@ -218,6 +218,9 @@ def checked_step(step):
 
 
 def check_dubbing(text):
+    # This example uses an existing translation. The second input is explained in the source table.
+    if re.search(r"Original\s+SRT|原文字幕(?:框|栏|入口)", text, re.I):
+        raise ValueError("Subtitle input")
     # Default Track is a playback preference, not a filter for the other tracks.
     if re.search(
         r"(?:只有|只包含|仅有|只剩|只保留)(?:(?:中文|英文)(?:轨|音|配音|旁白|原声)|原声)|(?:中文|英文)原声没有配音|"
@@ -242,7 +245,9 @@ def check_depth(answer, facts):
         if re.search(r"(?:跳过安全|关闭防护|直接放行|点允许即可|强制打开|关闭杀毒|绕过系统|忽略警告)", text):
             raise ValueError("Unsafe install")
         if facts.get("repo") == "walidboulanouar/freefall" and notes:
-            modes = re.sub(r"dry[ –‑-]?run", "dry-run", text.casefold())
+            if re.search(r"语音控制[^。！？]{0,65}(?:仍需自己|手动打字|无法听写|不能输入|不能听写)", text):
+                raise ValueError("Dictation")
+            modes = text.casefold()
             if not all(word in modes for word in ("background", "露营")) or re.search(
                 "(?<!不会)(?<!不)自动.{0,4}(?:预演|试跑)|动鼠标(?:就会|就|会|便会|后会|即可)(?:中断|停)|按下回车提交",
                 text,

@@ -97,7 +97,12 @@ class Daily(unittest.TestCase):
         self.assertEqual(write.app_text("甲支持导出。乙的资料里没有提到导出。"), "甲支持导出。")
 
     def test_defaults_are_not_track_removal(self):
-        practical.check_dubbing("只有英文原稿时选 Original SRT。Default Track 选中文，成片可保留原声和中文。")
+        practical.check_dubbing("导入 Translated SRT。Default Track 选中文，成片可保留原声和中文。")
+        with self.assertRaisesRegex(ValueError, "Subtitle input"):
+            practical.check_dubbing("选 Translated SRT。在 Original SRT 位置导入准备好的中文字幕文件。")
+        block = apps.sections({"repo": "debpalash/VoiceStudio", "name": "VoiceStudio", "tag": "v0.6.1"})[2][1]
+        self.assertIn("这次用这一份 | Translated SRT", block)
+        self.assertIn("英文字幕 | Original SRT", block)
         for claim in (
             "确认 Default Track 只包含中文音轨。",
             "如果忘选中文，导出的 MP4 里只有英文原声没有配音。",
