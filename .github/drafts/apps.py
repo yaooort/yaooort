@@ -326,7 +326,7 @@ TASKS = {
         "菜单栏可打字，第一次可选 See it work first 演示滚动。Demo 是固定演示，不会实际点击或输入。正式操作要用支持看图的模型，按引导设置。"
         "屏幕录制后重开软件，检查辅助功能权限。Settings → Privacy 可选 Private mode 限制共享的应用，云端模型可能收到屏幕信息。"
         "用文字操作，不介绍说话快捷键。手动选 Guide 只标位置，手动选 Dry-run 只预演，手动选 Background 重新发指令才实际输入。"
-        "Background 是 Mac 默认操作模式，动鼠标不会终止它。在一秒内连按两次 Esc 停止。"
+        "Background 是 Mac 默认操作模式，用户鼠标指针留在原地，动鼠标不会终止它。在一秒内连按两次 Esc 停止。"
     ),
     ("debpalash/VoiceStudio", "v0.6.1"): (
         "VoiceStudio 是能按字幕分句配音的开源软件。只讲在苹果芯片 Mac 上给自己有权使用的一段英文录屏配中文。四句英文对白已经有中文 SRT。字幕里一句话太长，以修改这句为例。"
@@ -341,6 +341,32 @@ TASKS = {
         "别猜选错字幕的后果。录屏只有软件界面，没有人脸或口型。"
     ),
 }
+
+
+# Editing notes for the two reviewed versions. Never apply them to a newer build
+# or change discovery/ranking. All other projects use the normal generated walkthrough.
+REVIEWED_STEPS = {
+    ("walidboulanouar/freefall", "v0.3.0"): (
+        "找一个不用登录的网页，最好有两个输入框，比如页面顶部的搜索框和底部的订阅框。把两个框都清空。等会儿除了看字有没有填对，还得看它填到了哪里。",
+        "从菜单栏打开 Freefall。第一次用可以先点 See it work first 看一下滚动演示。这个演示是固定的，放完以后还得按引导接好支持看图的模型。别拿演示画面判断自己这台电脑能不能用。",
+        "用云端模型时，屏幕内容可能发给模型。先关掉有个人信息的窗口，打开 Settings → Privacy，按需用 Private mode 限制共享范围。检查浏览器还在允许的范围内，再回到刚才的网页。",
+        "先手动选 Guide，在菜单栏输入「帮我指出页面顶部的搜索框」。看它标的是搜索框还是订阅邮箱。如果指错了，先把网页滚回顶部，让搜索框露出来再试，不要急着让它填字。",
+        "切换到 Dry-run，输入「在页面顶部的搜索框里填入周末露营清单，填完停下，不要提交」。先看它打算操作哪个输入框。预演结束时框里仍然是空的，这一步只看操作计划。",
+        "确认位置对了，切到 Background，重新发送上面那句指令。它在应用里操作时，你的鼠标指针可以留在原地。想中途停下，在一秒内连按两次 Esc。最后回到网页，把搜索框和订阅框一起检查一遍。",
+    ),
+    ("debpalash/VoiceStudio", "v0.6.1"): (
+        "找一段自己录的软件教程，准备好和录屏时间对应的中文 SRT。比如录屏里有四句英文解说，第三句的译文是「请移动鼠标并点击右上角的保存按钮」。先把这句留着，听过第一版再决定怎么改。",
+        "打开 Dubbing，点 New project，把录屏拖进窗口。手里的字幕已经译成中文，选 Translated SRT 导入这份文件，目标语言选中文。这样就能直接用自己的译文，省去重新听写和翻译。",
+        "点 Prepare project。准备好以后，在 Cast 里给解说选一个已经保存、自己有权使用的音色。打开 Review generation，逐句看一遍文字和分配的声音，再点 Start generation。",
+        "生成完到 Preview 试听，专门听一下说到「保存」时，画面上那个按钮还在不在。要是窗口已经关了，旁白还在念「右上角」，就回到 Transcript 找到这句，改成「点右上角保存」。",
+        "先别动语速和风格，选 Regenerate changed 看本次计划。确认哪几句会重新生成、哪几句能复用，再点 Start generation。听一下改过的这句和紧接着的下一句，中间不要互相挤占时间。",
+        "点 Export，选 MP4，把 Default Track 设为中文，在保存对话框里选好位置。保存后关掉预览窗口，用平时看视频的播放器打开成片，从点保存之前开始放一遍。",
+    ),
+}
+
+
+def reviewed_steps(f):
+    return REVIEWED_STEPS.get((f.get("repo"), f.get("tag")), ())
 
 
 def author_material(f):
@@ -364,7 +390,7 @@ def author_material(f):
     if brief:
         # Exclude broad marketing claims about accuracy, platform support and privacy.
         info.pop("description")
-        info["guide"] = brief
+        info["guide"] = brief + "\n" + "\n".join(reviewed_steps(f))
     else:
         info["guide"] = "\n".join(
             dict.fromkeys(

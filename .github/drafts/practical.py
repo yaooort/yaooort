@@ -10,7 +10,7 @@ import market
 import qwen4
 from recipes import DEMOS
 
-REVISION = {"ai": 15, "tool": 3}
+REVISION = {"ai": 16, "tool": 4}
 APP_MINIMUM = 700
 APP_FIELDS = ("purpose", "install", "method", "result", "limits")
 
@@ -198,8 +198,12 @@ FIELDS = "输出 title、summary、lead、purpose、method、limits 六个字段
 
 def brief(f):
     if f.get("story") == "app":
-        task = apps.TASKS.get((f.get("repo"), f.get("tag")))
-        return APP_GUIDE + ("\n编辑已核实以下任务，标题、导语和示例都沿用它。\n" + task if task else "")
+        if apps.reviewed_steps(f):
+            return """你在为一篇经过编辑核对操作步骤的图文教程写配套解说。资料中 guide 的操作原文由程序插入，禁止改写或重排步骤。围绕同一任务写标题、摘要和五段自然中文。读者按照步骤动手即可，不编造实测。
+先点名软件和用途，交代遇到的麻烦。拿 comparison 中有依据的操作对比，讲清楚为什么省事、什么时候另一种方法更合适。没有资料支持的功能和局限不做推测。安装写适用平台、下载入口、安装方式和首次设置。不要给出绕过安全提示的建议。核对结果时用 guide 中同一个例子，写出一个正确结果和一个容易忽略的反例。排错只用给定材料。避免列举无关平台、没有依据的数字和推断。不要写步骤列表，不要重复表格。引号用「」。
+只输出包含以下七个字段的 JSON 对象，每个值都是单段中文。
+{"title":"软件名和具体任务","summary":"搜索摘要","lead":"软件能做什么，约一百字","purpose":"同类比较和取舍，约一百八十字","install":"安装和首次配置，约两百字","result":"如何用输入核对输出，约一百五十字","limits":"两个具体问题的排查方法，约一百五十字"}"""
+        return APP_GUIDE
     if "story" in f:
         return FIELDS + ai.guidance(f)
     if "trial" in f:
@@ -242,6 +246,7 @@ def check_depth(answer, facts):
         evidence = " ".join(facts.get(k, "") for k in ("name", "release", "guide", "description")).casefold()
         notes = apps.TASKS.get((facts.get("repo"), facts.get("tag")), "")
         evidence += " " + notes.casefold() + " " + " ".join(facts.get("installers", [])).casefold()
+        evidence += " " + " ".join(apps.reviewed_steps(facts)).casefold()
         if re.search(r"(?:跳过安全|关闭防护|直接放行|点允许即可|强制打开|关闭杀毒|绕过系统|忽略警告)", text):
             raise ValueError("Unsafe install")
         if facts.get("repo") == "walidboulanouar/freefall" and notes:

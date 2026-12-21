@@ -88,6 +88,21 @@ class Daily(unittest.TestCase):
                 self.assertEqual((folder / story["files"]["ai"]).exists(), reuse)
                 self.assertFalse((folder / story["files"]["tool"]).exists())
 
+    def test_reviewed_steps_are_versioned_and_checked(self):
+        for (repo, version), steps in apps.REVIEWED_STEPS.items():
+            fact = {"repo": repo, "tag": version, "story": "app"}
+            self.assertEqual(apps.reviewed_steps(fact), steps)
+            self.assertFalse(apps.reviewed_steps(fact | {"tag": "v99.0"}))
+            self.assertEqual(practical.brief(fact | {"tag": "v99.0"}), practical.APP_GUIDE)
+            self.assertEqual(len(steps), 6)
+            for step in steps:
+                self.assertGreaterEqual(len(step), 45)
+                self.assertFalse(write.broken_example(step))
+        dub = " ".join(apps.REVIEWED_STEPS["debpalash/VoiceStudio", "v0.6.1"])
+        practical.check_dubbing(dub)
+        self.assertLess(dub.index("Start generation"), dub.index("Transcript"))
+        self.assertLess(dub.index("Transcript"), dub.index("Regenerate changed"))
+
     def test_reject_broken_examples_and_drop_incidental_character_counts(self):
         self.assertEqual(write.app_text("填入'周末露营清单'五个字。"), "填入「周末露营清单」。")
         self.assertEqual(write.app_text("写五个字。"), "写五个字。")

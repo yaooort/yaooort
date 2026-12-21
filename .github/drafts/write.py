@@ -208,6 +208,8 @@ def model_copy(facts, excerpt, retry="", revisions=None):
             url += "/chat/completions"
         blocks = layout(facts)
         headings = [title for title, _ in blocks]
+        reviewed = apps.reviewed_steps(facts) if facts.get("story") == "app" else ()
+        requested = {k: v for k, v in APP_PARTS.items() if not (reviewed and k == "steps")}
         prompt = STYLE + brief(facts)
         previous = revisions[-1] if revisions else ""
         if retry and not previous:
@@ -250,9 +252,8 @@ def model_copy(facts, excerpt, retry="", revisions=None):
                             "上面是待修订的草稿。检查发现"
                             + retry
                             + "。保留有依据的正确内容，参照最初的 guide 修正问题。不要添加数字、功能或菜单名。"
-                            "保留 title、summary、lead、purpose、install、steps、result、limits 全部八个字段。"
-                            "steps 是六个完整段落的数组，后面要单独写 result、limits。"
-                            "输出修订后的完整 JSON 对象。"
+                            + "请输出修订后的完整 JSON 对象，字段要求如下。"
+                            + json.dumps(requested, ensure_ascii=False)
                         ),
                     },
                 ]
@@ -262,7 +263,7 @@ def model_copy(facts, excerpt, retry="", revisions=None):
         if facts.get("story") == "app":
             if previous:
                 prior = json.loads(previous)
-                missing = {k: v for k, v in APP_PARTS.items() if not prior.get(k)}
+                missing = {k: v for k, v in requested.items() if not prior.get(k)}
                 if missing and len(missing) <= 4:
                     data["messages"][0]["content"] = STYLE + (
                         "你在补写同一篇应用使用教程。只输出要求补齐的字段。结合 guide 和上文写自然中文，"
@@ -274,8 +275,8 @@ def model_copy(facts, excerpt, retry="", revisions=None):
                     )
                 else:
                     missing = {}
-            data["response_format"] = app_format(missing or APP_PARTS)
-            if previous and ("steps 必须" in retry or set(missing) == {"steps"}):
+            data["response_format"] = app_format(missing or requested)
+            if previous and not reviewed and ("steps 必须" in retry or set(missing) == {"steps"}):
                 steps_only = True
                 request_walkthrough(data, evidence, prior)
         if model.lower().startswith("qwen"):
@@ -299,6 +300,8 @@ def model_copy(facts, excerpt, retry="", revisions=None):
             answer = complete_revision(answer, previous, facts)
         if previous:
             text = json.dumps(answer, ensure_ascii=False)
+        if reviewed and isinstance(answer, dict):
+            answer["steps"] = list(reviewed)
         try:
             keys = ("purpose", "method", "limits")
             if facts.get("story") == "app":
