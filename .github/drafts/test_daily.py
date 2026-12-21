@@ -88,6 +88,17 @@ class Daily(unittest.TestCase):
                 self.assertEqual((folder / story["files"]["ai"]).exists(), reuse)
                 self.assertFalse((folder / story["files"]["tool"]).exists())
 
+    def test_defaults_are_not_track_removal(self):
+        practical.check_dubbing("只有英文原稿时选 Original SRT。Default Track 选中文，成片可保留原声和中文。")
+        for claim in (
+            "确认 Default Track 只包含中文音轨。",
+            "如果忘选中文，导出的 MP4 里只有英文原声没有配音。",
+            "软件只会重新生成被修改的那一句。",
+            "导出的文件会出现在项目文件夹中。",
+        ):
+            with self.assertRaisesRegex(ValueError, "Dub export"):
+                practical.check_dubbing(claim)
+
     def test_restore_omitted_field_for_same_article_only(self):
         previous = json.dumps({"title": "原题", "result": "检查录屏", "limits": "旧说明"})
         update = {"title": "原题", "limits": "新说明"}

@@ -313,6 +313,7 @@ def model_copy(facts, excerpt, retry="", revisions=None):
                 "Short section": "导语至少 40 字，每节至少 70 字，逐节补充不同的操作信息",
                 "Step format": "steps 必须是五至七个不同的中文字符串组成的数组，每步至少 45 字",
                 "Missing intro": "开头写明软件名称和具体用途",
+                "Dub export": "Default Track 只管优先播放哪条音轨，原声和配音可以并存。在保存窗口选择保存位置。新的配音数量以计划为准，检查画面切换点",
                 "Unknown control": "提到了原文没有的操作入口，只保留资料可核对的实际步骤",
                 "Overclaim": "没有证据保证准确率或功能生效，改写成读者可对照的操作",
                 "Off-topic copy": "聚焦桌面界面的实际使用，删除任何编程、API 调用、包管理器和后台说明",

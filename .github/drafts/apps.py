@@ -333,8 +333,12 @@ TASKS = {
         "Mac 本地配音需要苹果芯片和 macOS 13.3 起，预留约 10 GB，Intel Mac 只能连接其他机器打开界面。DMG 拖进应用程序，首次联网下载模型。"
         "打开 Dubbing，点 New project，拖入视频。中文稿选 Translated SRT，跳过听写和翻译。英文原稿才选 Original SRT。"
         "目标语言选中文，点 Prepare project。Cast 里选有授权的已保存音色，预览前看 Review generation 再点 Start generation。"
-        "在 Transcript 缩短一句，例如把“请移动鼠标并点击右上角的保存按钮”改成“点右上角保存”。改词后选 Regenerate changed，复用数量看实际计划。"
-        "Preview 试听，Export 选 MP4，Default Track 选中文。排错只讲字幕选错和导出音轨选错。"
+        "在 Transcript 缩短一句，例如把“请移动鼠标并点击右上角的保存按钮”改成“点右上角保存”。改词后选 Regenerate changed，先看计划里要新生成和可复用的数量。改过速度或风格可能要多生成几句，不能保证只重配一句。"
+        "Preview 试听，Export 选 MP4，Default Track 选中文，在保存对话框里选位置。"
+        "Default Track 只指定播放器优先播哪条音轨，文件可同时保留原声和中文，不能据此推断其他音轨存在或被删除。"
+        "排错时重开成片，到播放器的音轨列表里手动切到中文，核对‘保存’两个字是否赶在下一屏前说完。"
+        "如果能手动切到中文但打开先播英文，再回去检查默认音轨。如果列表中没有中文，先回 Preview 核对配音是否生成。"
+        "别猜选错字幕的后果。录屏只有软件界面，没有人脸或口型。"
     ),
 }
 
