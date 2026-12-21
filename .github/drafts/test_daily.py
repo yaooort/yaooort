@@ -456,6 +456,21 @@ Press export to save your results.
             self.assertEqual(json.loads(messages[2]["content"]), flawed)
             self.assertIn(reason, messages[3]["content"])
             self.assertNotIn("secret-value", json.dumps(messages))
+            history = []
+            bad, reason = respond(answer | {"steps": ["准备材料", "点开", "导入"]}, revisions=history)
+            self.assertIsNone(bad)
+            detail = [
+                *answer["steps"],
+                "把调整前后的记录分开保存。再核对一次发言人、交付时间和原话，后面再有变更时就能按日期找到对应的记录。",
+            ]
+            repaired, status = respond(
+                dict(zip(write.WALKTHROUGH, detail, strict=True)) | {"lead": "勿替换导语"},
+                retry=reason,
+                revisions=history,
+            )
+            self.assertIsNotNone(repaired, status)
+            self.assertEqual(repaired["steps"], detail)
+            self.assertEqual(repaired["lead"], answer["lead"])
             partial = answer.copy()
             result = partial.pop("result")
             history = []
