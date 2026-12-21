@@ -88,7 +88,7 @@ def seen(repo, rid, used, articles):
     slug = repo.lower()
     return (
         any(f"{prefix}:{rid}" in used for prefix in ("rust", "tool"))
-        or f"ai:app-{rid}" in used
+        or any(f"{prefix}:app-{rid}" in used for prefix in ("ai", "tool"))
         or any(t.startswith("ai:release-" + slug.replace("/", "-") + "-") for t in used)
         or re.search(r"github\.com/" + re.escape(slug) + r"(?![\w.-])", articles) is not None
     )
@@ -109,10 +109,15 @@ def discovery(radar, day, trending):
     pool = {}
     since = day - timedelta(days=14)
     topics = ("ai-assistant", "speech-to-text", "image-generation", "ocr", "ai-agents", "rag", "local-ai")
-    for topic in ("ai", topics[day.toordinal() % len(topics)]):
+    searches = {
+        "ai": "topic:ai",
+        "新上线": f"topic:ai created:>={day - timedelta(days=60)}",
+        "专题": "topic:" + topics[day.toordinal() % len(topics)],
+    }
+    for topic, query_term in searches.items():
         query = urlencode(
             {
-                "q": f"topic:{topic} archived:false fork:false stars:>300 pushed:>={since}",
+                "q": f"{query_term} archived:false fork:false stars:>300 pushed:>={since}",
                 "per_page": 45,
                 "sort": "stars",
             }
@@ -200,12 +205,27 @@ def live_release(radar, row):
         if len(line) >= 45
         and topical.search(line)
         and not EXCLUDE.search(line)
-        and not re.search(r"\b(?:sdk|API|dependencies|vulnerability|cli|fixes|bump|tests)\b", line, re.I)
+        and not re.search(
+            r"\b(?:sdk|API|dependencies|vulnerability|CLI|fixes|bump|tests|Vulkan|GPU|CPU|builds|crash|kernel|loader|benchmark|refactor|devs|backend|runtime|compiler)\b",
+            line,
+            re.I,
+        )
     ]
     if not features:
         return
+    # Prefer a task with a clear input and output over a backend detail.
+    tasks = re.compile(
+        r"\b(?:ocr|record|import|export|pdf|summari\w+|upload|subtitle|read text|attach|search|extract|translate|transcribe|dictation|generate|voice)\b|导入|导出|识别|提取",
+        re.I,
+    )
     feature = max(
-        features, key=lambda line: (bool(END_USER.search(line)), "add" in line.lower(), min(260, len(line)))
+        features,
+        key=lambda line: (
+            bool(tasks.search(line)),
+            bool(END_USER.search(line)),
+            "add" in line.lower(),
+            min(260, len(line)),
+        ),
     )
     name = PRODUCTS.get(repo, repo.split("/")[-1])
     score = rank + (21 - age) * 0.85 + min(4, len(release) / 400)
@@ -222,7 +242,7 @@ def live_release(radar, row):
     }
 
 
-def select(radar, rows):
+def guides(radar, rows):
     with ThreadPoolExecutor(5) as pool:
         releases = [value for value in pool.map(lambda x: live_release(radar, x), rows[:32]) if value]
     for _, app in sorted(releases, key=lambda x: -x[0])[:8]:
@@ -233,34 +253,35 @@ def select(radar, rows):
         guide = clean_copy(base64.b64decode(data["content"]).decode("utf-8", "replace"))
         if len(guide) < 250:
             continue
-        terms = set(re.findall(r"[a-z]{4,}", app["release"].lower())) - {
-            "with",
-            "from",
-            "this",
-            "your",
-            "that",
-            "have",
-            "they",
-            "when",
-            "will",
-            "more",
-            "added",
-            "into",
-            "also",
-            "their",
-        }
+        # Keep the quick start and at most a few passages about this one feature.
+        terms = set(re.findall(r"[a-z]{4,}", app["release"].lower())) - set(
+            "with from this your that have they when will more added into also their support after user users "
+            "using local default macos windows linux version model feature update enabled available".split()
+        )
         paragraphs = guide.splitlines()
-        matches = {
-            i
+        relevance = [
+            (len(terms.intersection(re.findall(r"[a-z]{4,}", line.lower()))), i)
             for i, line in enumerate(paragraphs)
-            if terms.intersection(re.findall(r"[a-z]{4,}", line.lower()))
-        }
-        # Retain adjacent instructions instead of pulling in unrelated later features.
-        context = [line for i, line in enumerate(paragraphs) if i < 6 or {i - 1, i, i + 1} & matches]
-        app["guide"] = "\n".join(context)[:3200]
+        ]
+        best = [i for score, i in sorted(relevance, key=lambda x: -x[0]) if score and i >= 7][:3]
+        context = [line for i, line in enumerate(paragraphs) if i < 7 or i in best]
+        app["guide"] = "\n".join(context)[:1900]
         if len(app["guide"]) < 240:
             continue
-        return app
+        yield app
+
+
+def choose(radar, ranked, tools):
+    # A sourced walkthrough never supplies simulated CLI output or replaces a failed test.
+    available = guides(radar, ranked)
+    story = next(available, None)
+    if tools:
+        tool = {**tools[0], "alternatives": tools[1:]}
+    else:
+        tool = next(available, None)
+        if tool:
+            tool["id"] = tool["id"].replace("ai:app-", "tool:app-", 1)
+    return story, tool
 
 
 def sections(f):

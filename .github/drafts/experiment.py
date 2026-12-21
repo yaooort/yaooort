@@ -117,7 +117,7 @@ def probe(name):
 
 def run(data):
     item = data["subjects"].get("tool")
-    if item:
+    if item and item.get("story") != "app":
         for candidate in [item, *item.pop("alternatives", [])]:
             try:
                 candidate["trial"] = probe(candidate["name"])

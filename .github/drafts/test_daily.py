@@ -315,6 +315,36 @@ class Daily(unittest.TestCase):
             self.assertIn("3. 请助手", public)
             self.assertIn("/releases/tag/v1.0", public)
 
+    def test_new_user_feature_takes_priority_over_driver_changes(self):
+        radar = sources.Radar(DAY)
+        release = {
+            "published_at": DAY,
+            "tag_name": "v2.1",
+            "body": "Windows transcribe with a CPU when no GPU is detected.\nRead text from screen with local OCR and include it as dictation context.",
+        }
+        with patch.object(radar, "get", return_value=release):
+            result = apps.live_release(radar, (1, {"full_name": "demo/test", "id": 123}))[1]
+            self.assertIn("local OCR", result["release"])
+            self.assertNotIn("GPU", result["release"])
+
+    def test_guide_fallback_only_after_reviewed_catalog_is_exhausted(self):
+        guides = [{"id": f"ai:app-{i}", "story": "app", "repo": f"org/notes{i}"} for i in (5, 9)]
+        with patch.object(apps, "guides", return_value=iter(guides)):
+            first, second = apps.choose(None, [], [])
+        self.assertEqual(first["id"], "ai:app-5")
+        self.assertEqual(second["id"], "tool:app-9")
+        self.assertTrue(apps.seen(second["repo"], "9", {"tool:app-9"}, ""))
+        with patch.object(experiment, "probe") as probe:
+            data = {"subjects": {"tool": second}, "issues": []}
+            experiment.run(data)
+            probe.assert_not_called()
+            self.assertNotIn("trial", second)
+            data = {"subjects": {"tool": {"name": "demo/unavailable"}}, "issues": []}
+            probe.side_effect = ValueError("bad run")
+            experiment.run(data)
+            self.assertNotIn("tool", data["subjects"])
+            self.assertTrue(data["issues"])
+
     def test_rss_fallback_excludes_old_or_other_subreddits(self):
         radar = sources.Radar(DAY)
         hits = [

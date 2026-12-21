@@ -86,7 +86,7 @@ def public(article, day, kind, topic):
     content = body[len(marker) :].split("\n", 1)[1]
     searchable = "\n".join((meta["title"], meta["description"], meta["subtitle"], content))
     require(not BACKSTAGE.search(searchable) and not DEVELOPER_COPY.search(searchable), "Off-topic article")
-    if kind == "tool":
+    if kind == "tool" and not topic.startswith("tool:app-"):
         require(content.count("```text\n") == 2, "Two real results required")
     require(
         "待审草稿" not in content
@@ -99,14 +99,27 @@ def public(article, day, kind, topic):
 def pair(folder, day):
     data = json.loads((folder / "index.json").read_text())[day]
     require(set(data["subjects"]) == set(KINDS) and not data["issues"], "Keep incomplete day as drafts")
+    repos = [
+        subject["repo"].lower() for subject in data["subjects"].values() if subject.get("story") == "app"
+    ]
+    require(len(repos) == len(set(repos)), "Duplicate application")
     result = {}
     for kind in KINDS:
         require(current_version(data, kind), "Basic or outdated draft cannot be published")
         fact = data["subjects"][kind]
         require(fact["id"].startswith(kind + ":"), "Category mismatch")
-        if kind == "ai":
+        if fact.get("story") == "app":
             require(
-                fact.get("story") in ("app", "compare", "gguf") and fact.get("checked") == day,
+                fact["id"].startswith(kind + ":app-")
+                and fact.get("checked") == day
+                and len(fact.get("guide", "")) >= 240
+                and len(fact.get("release", "")) >= 45
+                and 0 <= (date.fromisoformat(day) - date.fromisoformat(fact["stamp"])).days <= 21,
+                "Missing application sources",
+            )
+        elif kind == "ai":
+            require(
+                fact.get("story") in ("compare", "gguf") and fact.get("checked") == day,
                 "Stale AI evidence",
             )
         else:
@@ -118,6 +131,7 @@ def pair(folder, day):
             require(block in raw, "Evidence changed")
         doc = public(raw, day, kind, fact["id"])
         if fact.get("story") == "app":
+            require("```" not in doc and "实测" not in doc, "Unexpected execution claim")
             require(3 <= len(re.findall(r"(?m)^\d+\. ", doc)) <= 5, "Missing walkthrough")
         meta, _ = fields(doc)
         require(src == f"{day}/{meta['slug']}.md", "File and URL mismatch")

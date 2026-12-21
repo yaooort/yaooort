@@ -195,10 +195,10 @@ DEMOS = {
         "hexyl",
         "确认后缀改错的图片到底是什么格式",
         "hexyl imagemagick",
-        "convert -size 32x32 xc:skyblue icon.png\ncp icon.png mystery.jpg",
-        ("查看已知 PNG 的开头", "hexyl --color never -n 8 icon.png", "PNG"),
+        "convert -size 32x32 xc:skyblue sample.jpg\nconvert -size 32x32 xc:skyblue icon.png\ncp icon.png mystery.jpg",
+        ("查看已知 JPEG 的开头", "hexyl --color never -n 8 sample.jpg", "ff d8"),
         ("核对被改过后缀的图片", "hexyl --color never -n 8 mystery.jpg", "PNG"),
-        "两次都只看前 8 个字节。改后缀只改了文件名，文件头可以判断格式线索，不能据此证明整个文件完好。",
+        "两次都只看前 8 个字节。第一份 JPEG 以 ff d8 开头，第二份仍有 PNG 标记。改后缀只改了文件名，文件头可以判断格式线索，不能据此证明整个文件完好。",
     ),
     "eza-community/eza": Demo(
         "eza",
@@ -227,7 +227,7 @@ DEMOS = {
         "批量替换会议通知里的旧地址",
         "sd",
         r"printf 'Monday: Room A\nFriday: Room A\n' > invite.txt",
-        ("先看替换后的内容", "sd -p 'Room A' 'Room B' invite.txt", "Monday: Room B"),
+        ("先看替换后的内容", "sd 'Room A' 'Room B' < invite.txt", "Monday: Room B"),
         (
             "另存一份再核对原件",
             "sd 'Room A' 'Room B' < invite.txt > updated.txt\ncat invite.txt updated.txt",

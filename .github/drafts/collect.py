@@ -183,14 +183,12 @@ def collect(folder, day):
     recent = [row["subjects"].get("ai", {}).get("story") for _, row in sorted(history.items(), reverse=True)]
     pool, daily = apps.discovery(radar, day, trending)
     ranked, tools, result["stars"] = apps.candidates(pool, daily, radar, day, history, used, articles)
-    if tools:
-        item = tools[0]
-        item["alternatives"] = tools[1:]
+    story, item = apps.choose(radar, ranked, tools)
+    if item:
         result["subjects"]["tool"] = item
     else:
         result["issues"].append("没有符合去重要求的开源软件实操")
     # Always look for a current AI application before considering model files or hardware.
-    story = apps.select(radar, ranked)
     if not story:
         story = ai.select(radar, used, articles, recent)
     if story:

@@ -139,6 +139,10 @@ def model_copy(facts, excerpt, retry=""):
             if "trial" in facts:
                 demo = DEMOS[facts["name"]]
                 answer["title"] = f"用 {demo.product} {demo.task}"
+                for k in ("purpose", "method", "limits"):
+                    for row in facts["trial"]["results"]:
+                        if len(row["cmd"]) >= 15:
+                            answer[k] = answer[k].replace(row["cmd"], "上面的命令")
             if facts.get("id") == qwen4.TOPIC:
                 answer["title"], answer["summary"] = qwen4.metadata(facts)
             answer["sections"] = [[h, answer[k]] for h, k in zip(headings, ("purpose", "method", "limits"))]
@@ -253,7 +257,7 @@ def render(day, kind, f, copy, mode):
     slug = kind + "-" + re.sub("[^a-z0-9-]+", "-", slug).strip("-")
     url = f"https://www.yaooort.com/post/{day.replace('-', '/')}/{slug}/"
     title, description = prose(copy["title"]), prose(copy["summary"])
-    if kind == "tool":
+    if kind == "tool" and "trial" in f:
         demo = DEMOS[f["name"]]
         tags = ["开源软件", demo.product, "AI 工具" if demo.ai else "实用工具"]
         if demo.product.lower() not in description.lower():
@@ -321,7 +325,7 @@ def render(day, kind, f, copy, mode):
     rows = [f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in metadata.items()]
     status = (
         "开源软件使用示例"
-        if kind == "tool"
+        if "trial" in f
         else {"app": "官方使用说明", "gguf": "模型文件清单"}.get(f.get("story"), "第三方公开跑分")
     )
     body = [
@@ -386,7 +390,7 @@ def write(folder, day):
         if current_version(current, kind) and facts["id"] == prior["subjects"][kind]["id"]:
             summary.append(f"- {facts['name']} 已有本版模型稿，跳过重写。")
             continue
-        if (kind == "tool" and "trial" not in facts) or (kind == "ai" and facts.get("checked") != day):
+        if "trial" not in facts and facts.get("checked") != day:
             if kind in current["files"]:
                 continue
             raise ValueError("Evidence missing")
